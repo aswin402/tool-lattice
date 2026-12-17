@@ -1,0 +1,44 @@
+{
+  "agent_instructions": {
+    "active_skills": [
+      "rust.md"
+    ],
+    "docs_directory": "onpkg_docs/"
+  },
+  "architecture": {
+    "entrypoint": "src/main.rs",
+    "library": "src/lib.rs"
+  },
+  "packages": {
+    "added_by_agent": [],
+    "core": []
+  },
+  "project": {
+    "name": "tool-lattice",
+    "package_manager": "cargo",
+    "runtime": "rust",
+    "stack": "rust-cli"
+  },
+  "scripts": {
+    "build": "cargo build --release",
+    "dev": "cargo run --",
+    "test": "cargo test"
+  },
+  "sources": {
+    "directories": [
+      "src",
+      "docs"
+    ],
+    "file_patterns": [
+      "*.md",
+      "*.rs",
+      "*.toml"
+    ],
+    "files": [
+      "Cargo.toml",
+      "README.md",
+      "src/lib.rs",
+      "src/main.rs"
+    ]
+  }
+}

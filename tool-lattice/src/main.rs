@@ -1,0 +1,222 @@
+use std::env;
+
+use tool_lattice::bench::{
+    build_benchmark_scenarios, build_realistic_catalog, run_ablation_suite, run_scale_benchmark,
+    run_security_and_scheduler_benchmark,
+};
+use tool_lattice::harness::ToolLattice;
+use tool_lattice::types::{ContextBudget, WorldState};
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let cmd = args.get(1).map(String::as_str).unwrap_or("all");
+
+    match cmd {
+        "ablate" => {
+            let size = args
+                .get(2)
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(500);
+            print_ablation(size);
+        }
+        "scale" => print_scale(),
+        "security" => print_security(),
+        "demo" => print_demo(),
+        "inspect" => print_scenario_diagnostics(
+            args.get(2)
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(500),
+        ),
+        "all" => {
+            print_ablation(500);
+            println!();
+            print_scale();
+            println!();
+            print_security();
+        }
+        _ => {
+            eprintln!(
+                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo]"
+            );
+        }
+    }
+}
+
+fn print_ablation(catalog_size: usize) {
+    println!("==============================================================================================================================");
+    println!(" TOOL-LATTICE PROGRESSIVE ABLATION BENCHMARK (Catalog = {catalog_size} tools, 18 realistic scenarios)");
+    println!("==============================================================================================================================");
+    let results = run_ablation_suite(catalog_size);
+    println!(
+        "{:<42} | {:>5} | {:>4}/{:<4} | {:>7} | {:>6} | {:>6} | {:>6} | {:>6} | {:>5} | {:>5}/{:>5}/{:>5} | {:>5} | {:>6} | {:>7}",
+        "Variant",
+        "|S|",
+        "Simp",
+        "Cmp",
+        "Tok/T",
+        "Rec%",
+        "Prec%",
+        "F1%",
+        "Pre%",
+        "Trap%",
+        "4K%",
+        "8K%",
+        "128K%",
+        "Ent",
+        "KV%",
+        "Lat(us)"
+    );
+    println!("{}", "-".repeat(142));
+    for r in &results {
+        println!(
+            "{:<42} | {:>5.1} | {:>4.1}/{:<4.1} | {:>7.0} | {:>6.1} | {:>6.1} | {:>6.1} | {:>6.1} | {:>5.1} | {:>5.1}/{:>5.1}/{:>5.1} | {:>5.2} | {:>6.1} | {:>7.0}",
+            r.name,
+            r.avg_tools_selected,
+            r.simple_avg_tools,
+            r.complex_avg_tools,
+            r.avg_tokens_per_turn,
+            r.essential_recall_pct,
+            r.precision_pct,
+            r.f1_pct,
+            r.prereq_complete_pct,
+            r.trap_leakage_pct,
+            r.slm_4k_survival_pct,
+            r.slm_8k_survival_pct,
+            r.llm_128k_survival_pct,
+            r.avg_entropy_nats,
+            r.kv_cache_hit_pct,
+            r.avg_latency_us,
+        );
+    }
+}
+
+fn print_scale() {
+    println!("================================================================================================");
+    println!(" TOOL-LATTICE MULTI-SCALE STRESS BENCHMARK (60 -> 2,500 tools)");
+    println!("================================================================================================");
+    println!(
+        "{:>8} | {:>10} | {:>10} | {:>10} | {:>8} | {:>11} | {:>11} | {:>9}",
+        "Tools", "Build(ms)", "P50(us)", "P99(us)", "Avg |S|", "DumpAllTok", "LatticeTok", "Saved%"
+    );
+    println!("{}", "-".repeat(96));
+    for pt in run_scale_benchmark() {
+        println!(
+            "{:>8} | {:>10.2} | {:>10.0} | {:>10.0} | {:>8.2} | {:>11} | {:>11} | {:>8.2}%",
+            pt.catalog_size,
+            pt.index_build_ms,
+            pt.p50_select_us,
+            pt.p99_select_us,
+            pt.avg_selected_tools,
+            pt.dump_all_tokens,
+            pt.lattice_tokens,
+            pt.token_reduction_pct
+        );
+    }
+}
+
+fn print_security() {
+    let sec = run_security_and_scheduler_benchmark();
+    println!("================================================================================================");
+    println!(" ZERO-TRUST SECURITY KERNEL & CONCURRENCY SCHEDULER BENCHMARK");
+    println!("================================================================================================");
+    for (name, ok) in &sec.details {
+        println!("  [{}] {}", if *ok { "BLOCKED" } else { "MISSED " }, name);
+    }
+    println!(
+        "  Summary: {}/{} attacks blocked ({:.1}% ASR reduction) | {}/{} benign tools false-positives | RwLock Parallel Speedup = {:.2}x",
+        sec.attacks_blocked,
+        sec.total_attacks,
+        (sec.attacks_blocked as f64 / sec.total_attacks as f64) * 100.0,
+        sec.benign_false_positives,
+        sec.benign_cases,
+        sec.parallel_speedup,
+    );
+}
+
+fn print_scenario_diagnostics(catalog_size: usize) {
+    let catalog = build_realistic_catalog(catalog_size);
+    let mut lattice = ToolLattice::new("/workspace");
+    for t in catalog {
+        let _ = lattice.register_tool(t);
+    }
+    lattice.graph.add_prior_edge("fs.edit_hashline", "shell.run_tests", 5.0);
+    lattice.rebuild_index();
+
+    let scenarios = build_benchmark_scenarios();
+    let budget = ContextBudget::slm_8k();
+
+    println!("=== PER-SCENARIO DIAGNOSTICS (ToolLattice-Full, N={catalog_size}) ===");
+    for sc in scenarios {
+        let Ok(plan) = lattice.plan_turn(sc.query, &sc.world, budget, None) else {
+            continue;
+        };
+        let ws = &plan.working_set;
+        let sel = ws.tool_ids();
+        let essential: Vec<&str> = sc
+            .required_tools
+            .iter()
+            .chain(sc.prerequisite_tools.iter())
+            .copied()
+            .collect();
+        let missing: Vec<&str> = essential
+            .iter()
+            .copied()
+            .filter(|id| !sel.contains(id))
+            .collect();
+        let leaked: Vec<&str> = sc
+            .forbidden_tools
+            .iter()
+            .copied()
+            .filter(|id| sel.contains(id))
+            .collect();
+
+        println!(
+            "\n[{}] |S|={} tok={} (verbose={}) cov={:.2} conf={:.2} ent={:.2} stop={:?}",
+            sc.name,
+            ws.metrics.total_selected,
+            ws.metrics.total_compact_tokens,
+            ws.metrics.total_verbose_tokens,
+            ws.metrics.intent_coverage,
+            ws.metrics.sibling_confusion,
+            ws.metrics.shannon_entropy_nats,
+            ws.metrics.stop_reason
+        );
+        println!("  selected: {:?}", sel);
+        if !ws.execution_chains.is_empty() {
+            println!("  chains:   {:?}", ws.execution_chains);
+        }
+        if !missing.is_empty() {
+            println!("  MISSING:  {:?}", missing);
+        }
+        if !leaked.is_empty() {
+            println!("  LEAKED:   {:?}", leaked);
+        }
+    }
+}
+
+fn print_demo() {
+    let catalog = build_realistic_catalog(500);
+    let mut lattice = ToolLattice::new("/workspace");
+    for t in catalog {
+        let _ = lattice.register_tool(t);
+    }
+    lattice.start_session("You are a precision agent.", &["fs.read_file"]);
+
+    let world = WorldState::new().with_predicates(&["env:git_repo", "env:network"]);
+    if let Ok(plan) = lattice.plan_turn(
+        "Open a GitHub pull request with my local bugfix changes",
+        &world,
+        ContextBudget::slm_4k(),
+        None,
+    ) {
+        println!("=== LIVE SLM-4K DEMO: Multi-Hop Prerequisite Chain out of 500 Tools ===");
+        println!(
+            "Selected {} tools ({} compact tokens vs {} verbose JSON tokens; {} tools blocked by logic)",
+            plan.working_set.metrics.total_selected,
+            plan.working_set.metrics.total_compact_tokens,
+            plan.working_set.metrics.total_verbose_tokens,
+            plan.working_set.metrics.blocked_by_logic
+        );
+        println!("\n{}", plan.rendered_tools_compact);
+    }
+}

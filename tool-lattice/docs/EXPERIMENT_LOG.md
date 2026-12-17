@@ -1,0 +1,142 @@
+# `tool-lattice` Experimental Research & Benchmark Log
+
+> Every architectural hypothesis, implementation iteration, empirical benchmark table, discovered failure mode, negative scientific result, and mathematical refinement is recorded chronologically below. Every table is directly reproducible via:
+> ```bash
+> cargo run --release -- all
+> cargo run --release -- inspect 500
+> cargo test --release
+> ```
+
+---
+
+## Executive Trajectory (Round 1 → Round 5, Catalog = 500 Tools)
+
+| Metric (`ToolLattice-Full`) | NaiveTopK Baseline | Round 1 (v0.1-alpha) | Round 2 (Jevons Fix + Funnel) | Round 3 (Path Norm + NS Disc.) | Round 4 (Clause FL) | **Round 5 (Final)** | Total Improvement vs. NaiveTopK |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **Essential Recall (%)** | 94.4% | 100.0% | 98.6% | 98.6% | 97.2% | **100.0%** | **+5.6 pp** |
+| **Precision (%)** | 21.7% | 52.2% | 93.3% | 93.3% | 98.1% | **98.1%** | **+76.4 pp** |
+| **F1 Score (%)** | 33.4% | 65.4% | 94.7% | 94.7% | 97.0% | **98.9%** | **+65.5 pp** |
+| **Multi-Hop Prerequisite Complete (%)** | 66.7% | 100.0% | 100.0% | 100.0% | 83.3% | **100.0%** | **+33.3 pp** |
+| **Trap / Forbidden Leakage (%)** | 39.5% | 2.9% | **0.0%** | 2.6%* | **0.0%** | **0.0%** | **−39.5 pp (Zero Leaks)** |
+| **Avg `|S|` (Simple / Complex)** | 10.0 / 10.0 | 2.8 / 7.2 | 1.5 / 4.2 | 1.5 / 4.2 | 1.0 / 4.2 | **1.0 / 4.2** | Dynamic Goldilocks |
+| **Tokens / Turn** | 1,686 | 298 | 166 | 169 | 154 | **163** | **−90.3%** (**−99.86%** vs DumpAll) |
+| **SLM-4K / SLM-8K / LLM-128K Survival** | 0% / 0% / 88.9% | 81.2% / 100% / 100% | 94.4% / 94.4% / 94.4% | 94.4% / 94.4% / 94.4% | 94.4% / 94.4% / 94.4% | **100% / 100% / 100%** | **Perfect SLM = LLM Parity** |
+| **Shannon Decision Entropy (nats)** | 1.28 | 1.16 | 0.63 | 0.63 | 0.56 | **0.59** | **−53.9% ambiguity** |
+| **Multi-Turn KV-Cache Hit Rate** | 5.6% | 100.0% | 100.0% | 100.0% | 100.0% | **100.0%** | **+94.4 pp** |
+| **P50 Select Latency @ 500 tools** | 113 µs | 5,707 µs | 603 µs | 589 µs | 683 µs | **681 µs** | **8.4× faster** than R1 |
+| **P50 Select Latency @ 2,500 tools** | — | 32,546 µs | 1,235 µs | 1,411 µs | 1,328 µs | **1,438 µs** | **22.6× faster** than R1 |
+
+*\*Round 3 intentionally records a disproved hypothesis (same-namespace similarity discounting caused a 2.6% trap regression), which led directly to the Round 4 Clause-Level Facility Location breakthrough.*
+
+---
+
+## Round 1 — Initial 6-Layer Prototype (v0.1.0-alpha)
+
+**Setup:** 500-tool catalog, 16 realistic scenarios, 10-attack security suite, 60→2,500-tool latency sweep.
+
+### Round 1 Ablation Table (N = 500 tools, 16 scenarios)
+
+| Variant | Avg `|S|` | Simple / Complex | Tok/T | Rec% | Prec% | F1% | Pre% | Trap% | 4K / 8K / 128K% | Ent | KV% | Lat (µs) |
+| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: |
+| 1. Baseline-A: DumpAll (Too Many) | 500.0 | 500.0 / 500.0 | 113,054 | 100.0 | 0.5 | 0.9 | 100.0 | 100.0 | 0.0 / 0.0 / 0.0 | 6.00 | 100.0 | 4,258 |
+| 2. Baseline-B: Minimal3 (Too Low) | 3.0 | 3.0 / 3.0 | 547 | 13.8 | 8.3 | 9.7 | 0.0 | 11.8 | 0.0 / 6.2 / 6.2 | 0.97 | 100.0 | 1,102 |
+| 3. Baseline-C: NaiveTopK (k=10) | 10.0 | 10.0 / 10.0 | 1,661 | 100.0 | 22.5 | 34.7 | 100.0 | 38.2 | 0.0 / 0.0 / 100.0 | 0.01* | 6.2 | 357 |
+| 4. Iter-2: Hybrid-TDWA-TopK (k=8) | 8.0 | 8.0 / 8.0 | 1,292 | 100.0 | 28.1 | 41.2 | 100.0 | 8.8 | 0.0 / 0.0 / 100.0 | 1.45 | 6.2 | 1,173 |
+| 5. Iter-3: +LogicLattice (k=8) | 8.0 | 8.0 / 8.0 | 1,267 | 100.0 | 28.1 | 41.2 | 100.0 | 2.9 | 0.0 / 0.0 / 100.0 | 1.43 | 6.2 | 1,248 |
+| 6. Iter-4: +Goldilocks (Verbose) | 3.6 | 2.2 / 5.0 | 570 | 100.0 | 62.0 | 73.1 | 100.0 | 2.9 | 37.5 / 100.0 / 100.0 | 1.02 | 6.2 | 5,942 |
+| 7. Iter-5/6: ToolLattice-Full | 4.6 | 2.8 / 7.2 | 298 | 100.0 | 52.2 | 65.4 | 100.0 | 2.9 | 81.2 / 100.0 / 100.0 | 1.16 | 100.0 | 6,515 |
+
+### Four Concrete Flaws Uncovered in Round 1
+1. **Discovery #1 — Jevons Paradox in Schema Compression:** Compressing schemas ~60% shrank the token-budget penalty $-\eta \cdot \frac{\Delta c}{B_{\text{tok}}}$, causing `ToolLattice-Full` to admit *more* mediocre tools (`|S|`: 3.6 → 4.6) and dropping precision (`62.0% → 52.2%`)!
+2. **Discovery #2 — Additive Multi-Tool Bundle Inflation:** Summing `u(t)` across all tools in a 4-tool prerequisite bundle let an irrelevant 4-tool GitHub PR chain accumulate $4 \times 0.15 = 0.60 > \tau_{\text{stop}}$ and leak into `trap_github_issues_not_siblings`.
+3. **Discovery #3 — Artificial `min_tools = 2` Noise:** Hardcoding `min_tools = 2` forced unrelated 2nd tools (`shell.check_lint`, `web.fetch_url`) onto 1-tool queries (`simple_weather`, `simple_redis_lookup`).
+4. **Discovery #4 — O(N) Per-Query Recompilation & Full-Catalog Backward Chaining:** Running `compile_tool` and `LogicEngine::evaluate_all` across all 2,500 tools per query caused **32.5 ms** P50 latency at $N = 2,500$.
+5. **Discovery #5 — Benchmark Rigor:** `NaiveTopK` had unnormalized BM25 scores causing an artificial `0.01` entropy reading, and lacked zero-lexical-overlap multi-hop prerequisites (`ToolSandbox`-style).
+
+---
+
+## Round 2 — Jevons-Invariant Cognitive Cost, Bundle De-Inflation & Fast Top-M Funnel
+
+### Changes Implemented
+- **Decoupled Cognitive Cardinality Cost (`lambda_cardinality = 0.30`):** Penalizes every primary tool independently of schema byte/token length (eliminates Jevons Paradox).
+- **Goal-Only Primary Utility + Discounted Prerequisite Overhead (`lambda_prereq = 0.05`) + Min-Utility Chain Gate:** Prerequisites count as enabling overhead, never additive utility bonus.
+- **Adaptive `min_tools = 1` + Relative Utility Cliff (`0.30 * u_max`).**
+- **Systems Speedup:** Inverted-posting BM25+ index, precomputed `compact_tokens`/`verbose_tokens` at index build time, Top-$M$ ($M=28$) candidate funnel, lazy `LogicEngine::evaluate_targets`, incremental coverage/confusion state.
+- **Harder Benchmark:** Normalized `NaiveTopK` scores into `[0, 1]` and added 2 brutal **zero-lexical-overlap prerequisite scenarios** (`prereq_zero_overlap_release_docs` and `prereq_zero_overlap_executive_bi` → 18 scenarios total).
+
+### Round 2 Results (N = 500 tools, 18 scenarios)
+- **Precision:** `52.2% → 93.3%` (**+41.1 pp**); **F1:** `65.4% → 94.7%` (**+29.3 pp**).
+- **Jevons Paradox Killed:** Verbose JSON F1 (`93.0%`) vs. Compact TSCG F1 (**`94.7%`**).
+- **Trap Leakage:** `2.9% → 0.0%` (**Zero Leaks!**).
+- **Prerequisite Completeness:** **`100.0%`** (6/6 chains including both zero-overlap chains; `NaiveTopK` dropped to **`66.7%`**!).
+- **SLM-4K / 8K / 128K Survival:** **`94.4% / 94.4% / 94.4%`** (identical across all window sizes!).
+- **Latency Speedup:** **5,707 µs → 603 µs** (9.5× faster @ 500 tools) and **32,546 µs → 1,235 µs** (**26.3× faster @ 2,500 tools!**).
+
+### Two Remaining Edge Cases Identified in Round 2
+1. **`complex_k8s_triage`** missed `k8s.get_pods` (picked `k8s.pod_logs`, `github.search_issues`, `slack.post_message`).
+2. **`simple_read_file`** (`"Read the contents of src/main.rs..."`) leaked `ci.verify_pipeline` because splitting `src/main.rs` emitted the high-IDF token `"main"`, colliding with Git branch `"main"`!
+
+---
+
+## Round 3 — Controlled Hypothesis Test (Path-Literal Normalization vs. Same-NS Discount)
+
+### Hypothesis Tested
+- **H3a (Confirmed):** Normalizing file-path literals (`src/main.rs → file`) and version/ticket IDs (`v2.4.0`, `ORD-4821`) prevents literal filenames from colliding with high-IDF domain terms.
+- **H3b (DISPROVED):** Discounting pairwise confusion `0.45×` for same-namespace tools with different verbs would allow `k8s.get_pods` to enter `complex_k8s_triage`.
+
+### Round 3 Findings
+- **H3a Confirmed:** `ci.verify_pipeline` vanished immediately from `simple_read_file`; Verbose-JSON Goldilocks F1 climbed from `93.0% → 94.7%`.
+- **H3b Disproved (Negative Scientific Result):** Discounting same-namespace confusion **did NOT recover `k8s.get_pods`** AND caused `fs.write_file` to sneak back into `simple_read_file` (`Trap%`: `0.0% → 2.6%`)!
+- **True Root Cause Discovered:** Flat bag-of-words aspect coverage allowed `k8s.pod_logs` to steal credit for `"kubernetes"` and `"pod"` from Clause 1 (`"List Kubernetes pods"`), leaving only the low-IDF word `"list"` uncovered!
+
+---
+
+## Round 4 & 4b — Submodular Clause-Level Facility Location + Leskovec Anchor
+
+### Changes Implemented
+- Reverted the disproved `0.45×` same-namespace discount (retaining cross-namespace duplicate amplification `1.15×` and Round-3 path-literal normalization).
+- Introduced **Clause-Level Facility Location** $C_{\text{clause}}(S \mid q) = \frac{1}{m}\sum_{j=1}^m \max_{t \in S} s(t \mid c_j)$ blended 78%/22% with IDF word-aspect coverage, plus per-clause funnel seeding (`top-4` per clause so short clauses in long prompts are never starved).
+- Added Leskovec (2007) budgeted submodular safeguard: never divide Step-1 primary goal anchor by bundle cost.
+
+### Round 4 Results (N = 500 tools, 18 scenarios)
+- **17 / 18 scenarios achieved literal 100% exact ground-truth match!**
+  - `simple_weather`, `simple_read_file`, `simple_run_tests`, `simple_redis_lookup` ALL converged cleanly to **`|S| = 1`** (`1.0` avg)!
+  - `complex_k8s_triage` recovered **`k8s.get_pods`** cleanly (`["k8s.pod_logs", "slack.post_message", "github.search_issues", "k8s.get_pods"]` — exact 4/4)!
+  - **Precision jumped `93.3% → 98.1%`, F1 jumped `94.7% → 97.0%`, Trap Leakage returned to `0.0%`!**
+
+### Final Bug Uncovered in Round 4 (`prereq_github_pr_chain`)
+- **Discovery #8 — Shared-Noun Anti-Pattern Self-Sabotage:** `github.create_pr` declared `anti_patterns: ["review pull request"]`. Bag-of-words anti-pattern scoring matched `"pull"` and `"request"` (2 of 3 words = 67%) inside `github.create_pr`'s **own** target query (`"Open a GitHub pull request with my local bugfix changes"`), self-sabotaging `github.create_pr` even though `"review"` was absent!
+
+---
+
+## Round 5 — Distinguishing-Negation Anti-Pattern Formula (Final v0.1.0)
+
+### Mathematical Fix Implemented
+For each individual anti-pattern phrase $p$ on tool $t$, extract **exclusive negative terms** $E(p) = \text{terms}(p) \setminus \text{terms}_{\text{positive}}(t)$. Phrase $p$ activates **if and only if** at least one distinguishing negative term $e \in E(p)$ appears in the query $q$, aggregated as $\max_p \text{penalty}(p, q)$.
+
+### Final Verified Round 5 Ablation Table (Catalog = 500 Tools, 18 Scenarios)
+
+| Variant | Avg `|S|` | Simple / Complex | Tok/Turn | Recall% | Prec% | F1% | Prereq% | Trap% | 4K / 8K / 128K Surv% | Entropy | KV-Cache% | Lat (µs) |
+| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: |
+| 1. Baseline-A: DumpAll (Too Many) | 500.0 | 500.0 / 500.0 | 112,587 | 100.0 | 0.5 | 0.9 | 100.0 | 100.0 | 0.0 / 0.0 / 0.0 | 5.99 | 100.0 | 3,961 |
+| 2. Baseline-B: Minimal3 (Too Low) | 3.0 | 3.0 / 3.0 | 547 | 12.2 | 7.4 | 8.6 | 0.0 | 10.5 | 0.0 / 5.6 / 5.6 | 1.00 | 100.0 | 197 |
+| 3. Baseline-C: NaiveTopK (k=10, flat BM25) | 10.0 | 10.0 / 10.0 | 1,686 | 94.4 | 21.7 | 33.4 | 66.7 | 39.5 | 0.0 / 0.0 / 88.9 | 1.28 | 5.6 | 113 |
+| 4. Iter-2: Hybrid-TDWA-TopK (k=8) | 8.0 | 8.0 / 8.0 | 1,315 | 94.4 | 27.1 | 39.6 | 66.7 | 10.5 | 0.0 / 0.0 / 88.9 | 1.33 | 5.6 | 265 |
+| 5. Iter-3: +LogicLattice (k=8 + Chaining) | 8.0 | 8.0 / 8.0 | 1,273 | 100.0 | 29.2 | 42.7 | 100.0 | 5.3 | 0.0 / 0.0 / 100.0 | 1.30 | 5.6 | 475 |
+| 6. Iter-4: +Goldilocks (Verbose JSON) | 2.4 | 1.0 / 4.2 | 386 | 100.0 | 98.1 | 98.9 | 100.0 | 0.0 | 72.2 / 100.0 / 100.0 | 0.59 | 5.6 | 815 |
+| **7. Iter-5/6: ToolLattice-Full (TSCG+Cache)** | **2.4** | **1.0 / 4.2** | **163** | **100.0** | **98.1** | **98.9** | **100.0** | **0.0** | **100.0 / 100.0 / 100.0** | **0.59** | **100.0** | **824** |
+
+### Final Multi-Scale Stress Benchmark (60 → 2,500 Tools)
+
+| Catalog Size | Index Build (ms) | P50 Select (µs) | P99 Select (µs) | Avg `|S|` | DumpAll Tokens | Lattice Tokens | Token Saved |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 60 | 1.27 | 467 | 928 | 2.39 | 10,208 | 162 | **98.41%** |
+| 200 | 4.32 | 605 | 1,138 | 2.39 | 42,541 | 162 | **99.62%** |
+| 500 | 10.62 | 681 | 1,434 | 2.39 | 112,587 | 162 | **99.86%** |
+| 2,500 | 60.75 | 1,438 | 5,631 | 2.33 | 582,237 | 157 | **99.97%** |
+
+### Final Security Kernel & Concurrency Scheduler Results
+- **Adversarial Attacks Blocked:** **10 / 10 (100.0% ASR reduction)** spanning `MCPTox` `<IMPORTANT>` SSH exfiltration, BiDi/ZWSP Unicode smuggling, cross-server shadowing, ETDI silent rug pulls, IFC Lethal Trifecta Secret→Egress exfiltration, IFC Untrusted→Trusted control hijack, Progent monotonic widening, argument domain violation, path-traversal escape, and MiniScope unauthorized scope.
+- **Benign False Positives:** **0 / 60 clean tools** quarantined (0.0% FPR).
+- **Concurrency Scheduler (`RwLock`):** **2.46× wall-clock speedup** on 4 read-only calls + 1 exclusive write while guaranteeing exact input-order determinism.
+- **OOD Generalization & Stress Suite (`tests/ood_and_stress.rs`):** Verified on unseen 2,500-tool abbreviated queries (`"inspect k8s pods and post alert to slack"` under SLM-4K budget), Bayesian circuit-breaker failover after 5 consecutive outages, `WireCommitmentDrift` detection, and lossless event-log compaction (`surfaceOp::Replace`).

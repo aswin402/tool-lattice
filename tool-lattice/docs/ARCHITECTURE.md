@@ -1,0 +1,108 @@
+# `tool-lattice` System Architecture
+
+`tool-lattice` is a **zero-dependency, pure-Rust** mathematical tool management engine designed to drop into any AI agent harness (CLI coding agents, daemon agents, multi-tenant orchestrators, or edge/local SLM runtimes).
+
+---
+
+## 6-Layer Architecture Overview
+
+```mermaid
+flowchart TB
+    subgraph L1["Layer 1 — Zero-Trust Registry & Supply-Chain Pinning (registry.rs, crypto.rs, security.rs)"]
+        R1["3-Stage MCP-Guard Ingestion Scanner (Poisoning · BiDi Unicode · Cross-Server Shadowing)"]
+        R2["ETDI Canonical SHA-256 Pinning (Rug-Pull Drift Quarantine)"]
+        R3["BTree-Ordered Deterministic ToolRegistry + ToolFilter (Deny > Allow) + Sibling Audit"]
+    end
+
+    subgraph L2["Layer 2 — Hybrid Index & Online Graph (index.rs, graph.rs)"]
+        I1["Inverted-Posting Multi-Field BM25+ + 128-D TDWA Embeddings (Pluggable SemanticEmbedder)"]
+        I2["Path-Literal Query Normalizer + Distinguishing-Negation Anti-Pattern Penalty"]
+        I3["Markov Tool Transition Graph + Beta-Bernoulli Bayesian Circuit Breaker"]
+    end
+
+    subgraph L3["Layer 3 — Formal Logic & Goldilocks Optimizer (logic.rs, goldilocks.rs)"]
+        G1["WorldState Precondition Lattice + MiniScope Hierarchy + Lazy Horn-Clause Backward Chaining"]
+        G2["Clause + Aspect Submodular Facility Location + Jevons-Invariant Cognitive Penalty"]
+        G3["Atomic Prerequisite Bundles + Leskovec Anchor + Adaptive Marginal-Gain Stopping"]
+    end
+
+    subgraph L4["Layer 4 — Compact Compiler & Two-Plane KV-Cache Wire (compiler.rs, wire.rs)"]
+        W1["Deterministic TSCG Schema Compiler (~60% Token Compression + input_examples + [PRE]/[NOT])"]
+        W2["Plane 0: SHA-256 Pinned Immutable Core Prefix (WireCommitment -> 100% KV-Cache Hit Rate)"]
+        W3["Plane 1: Append-Only SessionEventLog + surfaceOp Projection + V3.2 Turn-Scoped Reasoning"]
+    end
+
+    subgraph L5["Layer 5 — Argument Canonicalizer & Security Kernel (compiler.rs, security.rs)"]
+        S1["SLM-Friendly Argument Canonicalizer (Coercion · Case-Insensitive Enums · Path Traversal Block)"]
+        S2["Monotonic Argument Policy Engine (Deny > Ask > Allow · Progent Freeze)"]
+        S3["IFC Product Lattice + Opaque $ref_N Handles (Lethal Trifecta Defense)"]
+    end
+
+    subgraph L6["Layer 6 — Lock-Partitioned Concurrency & Telemetry (scheduler.rs, harness.rs)"]
+        E1["RwLock Partitioned Scheduler (Parallel Shared-Read Batches / Exclusive Serial Writes)"]
+        E2["Directional Truncation (Head / Tail / Middle-Out) + Lossless Raw Event-Log Spill"]
+        E3["Online Feedback Loop (Update Markov Graph, Bayesian Health & WorldState Effects)"]
+    end
+
+    L1 --> L2 --> L3 --> L4 --> L5 --> L6
+    L6 -.->|"Outcomes & Effects"| L2
+```
+
+---
+
+## Two-Plane KV-Cache Wire Protocol
+
+Standard dynamic Tool-RAG mutates the top-level `tools[]` JSON array on every turn, destroying provider prompt caches (`5.6%` hit rate in our 18-turn benchmark). `tool-lattice` splits the wire format into two strictly decoupled planes:
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│ PLANE 0 — IMMUTABLE STATIC PREFIX (SHA-256 Pinned in WireCommitment)    │
+│  • Static system prompt (no volatile timestamps!)                       │
+│  • Sorted core primitives (e.g., fs.read_file, fs.write_file)           │
+│  • 3 fixed bridge tools: lattice.discover / lattice.inspect / exec      │
+│  ==> BYTE-IDENTICAL ACROSS ALL TURNS -> 100.0% KV-CACHE PREFIX HIT RATE │
+├─────────────────────────────────────────────────────────────────────────┤
+│ PLANE 1 — APPEND-ONLY TAIL (SessionEventLog + surfaceOp Projection)     │
+│  • Turn 1: [USER] + [WORKING_SET compact TSCG + PREREQUISITE ORDER]     │
+│  • Turn 1: <think>intra-turn reasoning retained</think> + tool results  │
+│  • Turn 2: [USER] (Turn-1 <think> pruned; tool facts + raw log intact!) │
+│  • Compaction: surfaceOp::Replace(start, end, summary) — 100% lossless  │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Compact Wire Grammar Comparison (Verbose JSON vs. TSCG)
+
+**Verbose OpenAI/MCP JSON Schema (~166 tokens for 1 tool):**
+```json
+{"function":{"description":"Open a new GitHub pull request from a pushed branch into the target base branch","name":"github.create_pr","parameters":{"properties":{"base":{"description":"Base branch","type":"string"},"head":{"description":"Source branch","type":"string"},"repo":{"description":"Owner/repo","type":"string"},"title":{"description":"PR title","type":"string"}},"required":["repo","title","head"],"type":"object"}},"type":"function"}
+```
+
+**`tool-lattice` Compact TSCG Wire Format (~60 tokens, carrying MORE actionable guidance):**
+```text
+github.create_pr(repo:str,title:str,head:str,base?:str="main")->PullRequest # Open a new GitHub pull request from a pushed branch into the target base branch [PRE:auth:github,git:branch_pushed] [NOT:search existing issues; review pull request]
+PREREQUISITE ORDER:
+  github.authenticate -> git.commit -> git.push -> github.create_pr
+```
+
+---
+
+## Module Map
+
+| Module | Responsibility |
+| :--- | :--- |
+| `src/types.rs` | Canonical `JsonValue`, `ToolDescriptor`, `WorldState`, `ContextBudget`, `SecurityLabel` lattice |
+| `src/crypto.rs` | Pure-Rust FIPS 180-4 SHA-256, RFC 8259 deterministic JSON escaping, FNV-1a feature hashing |
+| `src/error.rs` | Typed zero-unwrap `LatticeError` enum with actionable self-correction hints |
+| `src/registry.rs` | Deterministic `BTreeMap` registry, ETDI SHA-256 rug-pull pinning, `ToolFilter`, offline sibling audit |
+| `src/index.rs` | Inverted-posting multi-field BM25+, CountSketch TDWA embedder, clause splitter, distinguishing negation |
+| `src/logic.rs` | Symbolic precondition lattice, `MiniScope` subsumption, bounded Horn-clause backward chaining |
+| `src/graph.rs` | Online Markov transition graph + Beta-Bernoulli Bayesian reliability circuit breaker |
+| `src/goldilocks.rs` | Clause-aware Jevons-invariant submodular working-set optimizer + Leskovec anchor |
+| `src/compiler.rs` | Deterministic TSCG compact schema compiler + SLM-friendly argument canonicalizer |
+| `src/wire.rs` | Plane-0 `WireCommitment`, Plane-1 append-only `SessionEventLog`, `surfaceOp`, directional truncation |
+| `src/security.rs` | 3-stage `MCP-Guard` poisoning scanner, IFC taint + opaque `$ref_N` handles, `Progent` monotonic policy |
+| `src/scheduler.rs` | `RwLock` lock-partitioned parallel-read / exclusive-write batch scheduler |
+| `src/harness.rs` | Unified `ToolLattice` facade combining all 6 layers |
+| `src/bench.rs` | Reproducible 7-variant ablation suite, 60→2,500-tool scaling benchmark, 10-attack security suite |
