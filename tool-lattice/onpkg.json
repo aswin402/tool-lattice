@@ -27,7 +27,10 @@
     "bench": "just bench",
     "eval-live": "just eval-live",
     "eval-protocols": "just eval-protocols",
-    "eval-mcp-agent": "just eval-mcp-agent"
+    "eval-mcp-agent": "just eval-mcp-agent",
+    "eval-online": "just eval-online",
+    "eval-codemode": "just eval-codemode",
+    "eval-ffi": "just eval-ffi"
   },
   "sources": {
     "directories": [

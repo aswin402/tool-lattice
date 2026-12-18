@@ -81,6 +81,22 @@ eval-protocols:
 eval-mcp-agent MODEL=default_model HOST=default_host:
     forge run --release --manifest-path {{manifest}} -- eval-mcp-agent "{{MODEL}}" "{{HOST}}"
 
+# REAL-WORLD TEST E: Online Metric-Learning Alignment on unseen org jargon (500 tools, Episode 0 -> 2 + zero forgetting)
+eval-online:
+    forge run --release --manifest-path {{manifest}} -- eval-online
+
+# REAL-WORLD TEST F: Sandboxed `lattice.exec` Code-Mode VM (RwLock parallel + token strip + 4/4 IFC/policy blocks)
+eval-codemode:
+    forge run --release --manifest-path {{manifest}} -- eval-codemode
+
+# REAL-WORLD TEST G: Live 1.2B SLM solving a multi-step stateful workflow in 1 turn via `lattice.exec` Code-Mode
+eval-codemode-live MODEL=default_model HOST=default_host:
+    forge run --release --manifest-path {{manifest}} -- eval-codemode-live "{{MODEL}}" "{{HOST}}"
+
+# REAL-WORLD TEST H: Live Python 3 ctypes C-ABI integration test calling `libtool_lattice.so`
+eval-ffi: build-release
+    python3 tool-lattice/examples/python_ctypes_demo.py
+
 # Inspect release binary size breakdown via Forge
 size:
     cd tool-lattice && forge size --release --bin tool-lattice
@@ -89,5 +105,5 @@ size:
 timings:
     cd tool-lattice && forge timings --release
 
-# Full local CI gate (lint + fast tests + release benchmarks + live local MCP/UTCP protocol checks)
-ci: lint test bench eval-protocols
+# Full local CI gate (lint + fast tests + offline benchmarks + live local MCP/UTCP + online + codemode + Python FFI)
+ci: lint test bench eval-protocols eval-online eval-codemode eval-ffi

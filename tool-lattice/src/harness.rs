@@ -20,6 +20,7 @@ use crate::goldilocks::{GoldilocksConfig, GoldilocksOptimizer, ReadyFrontier, Wo
 use crate::graph::ToolTransitionGraph;
 use crate::index::{FieldWeights, HybridToolIndex, SemanticEmbedder, SubwordHashEmbedder};
 use crate::logic::LogicEngine;
+use crate::online_learning::OnlineToolAligner;
 use crate::registry::{ToolFilter, ToolRegistry};
 use crate::scheduler::{BatchReport, SchedulerConfig, ToolCallRequest, ToolScheduler};
 use crate::security::{
@@ -49,6 +50,7 @@ pub struct ToolLattice {
     pub field_weights: FieldWeights,
     pub optimizer: GoldilocksOptimizer,
     pub graph: ToolTransitionGraph,
+    pub aligner: OnlineToolAligner,
     pub compile_opts: CompileOptions,
     pub policy: PolicyEngine,
     pub ifc: IfcRuntime,
@@ -70,6 +72,7 @@ impl ToolLattice {
             field_weights: FieldWeights::default(),
             optimizer: GoldilocksOptimizer::new(GoldilocksConfig::default(), LogicEngine::default()),
             graph: ToolTransitionGraph::new(),
+            aligner: OnlineToolAligner::new(),
             compile_opts: CompileOptions::default(),
             policy: PolicyEngine::new(Vec::new(), BTreeSet::new()),
             ifc: IfcRuntime::new(),
@@ -132,6 +135,25 @@ impl ToolLattice {
         commitment
     }
 
+    /// Records online execution feedback `(query, chosen_tool_id, success, hard_negatives)`
+    /// into the metric-learning aligner so org-specific jargon and confusable tool margins
+    /// improve continuously over time without ever overriding logic or security gates.
+    pub fn record_selection_feedback(
+        &mut self,
+        query: &str,
+        chosen_tool_id: &str,
+        success: bool,
+        hard_negatives: &[&str],
+    ) {
+        self.aligner.record_trace(
+            query,
+            chosen_tool_id,
+            success,
+            hard_negatives,
+            self.embedder.as_ref(),
+        );
+    }
+
     /// Plans a turn: computes the Goldilocks working set `S*`, compiles it into
     /// compact TSCG wire format, appends Plane-1 working-set delta without touching
     /// Plane-0 prefix, and returns the KV-cache-stable projected prompt.
@@ -157,7 +179,7 @@ impl ToolLattice {
         };
 
         let opts = self.compile_opts;
-        let working_set = self.optimizer.select(
+        let working_set = self.optimizer.select_with_aligner(
             user_query,
             &visible_tools,
             index,
@@ -167,6 +189,7 @@ impl ToolLattice {
             budget,
             self.prev_tool.as_deref(),
             &self.prev_working_set,
+            Some(&self.aligner),
             |t| {
                 index
                     .compact_tokens(&t.id)

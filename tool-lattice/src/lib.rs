@@ -1,7 +1,9 @@
 pub mod bench;
+pub mod codemode;
 pub mod compiler;
 pub mod crypto;
 pub mod error;
+pub mod ffi;
 pub mod goldilocks;
 pub mod graph;
 pub mod harness;
@@ -11,6 +13,8 @@ pub mod json_parse;
 pub mod live_eval;
 pub mod logic;
 pub mod mcp;
+pub mod online_codemode_eval;
+pub mod online_learning;
 pub mod protocol_eval;
 pub mod registry;
 pub mod scheduler;

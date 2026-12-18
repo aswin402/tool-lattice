@@ -129,3 +129,28 @@ Live evaluation on small models revealed three deterministic failure classes tha
 1. **Strict Emit Prompt, Liberal Polyglot Parse:** Prompting with *one* canonical call format eliminates syntax chimera blending on SLMs, while the zero-dependency polyglot parser deterministically accepts JSON envelopes (including lenient regex escapes `\s`/`\.` and trailing commas), Pythonic calls (`<|tool_call_start|>[tool(k="v")]<|tool_call_end|>`), and hybrid calls (`tool({...})`).
 2. **Unambiguous Identifier Resolution (`resolve_tool_id`):** Resolves case drift, separator substitution (`orders_get_order` $\to$ `orders.get_order`), and bare suffixes (`refund_order` $\to$ `orders.refund_order`) **if and only if** the match is unique within the active frontier $F^*(S^*, W_k)$; ambiguous matches are always rejected.
 3. **Safety-Stratified Argument Canonicalization:** Singleton-array wrapping (`[2500]` $\to$ `2500`) and relative workspace paths auto-recover cleanly; numeric clamping to $[\min, \max]$ is permitted **strictly** for optional parameters on `read_only` tools (e.g., `ttl_sec`, `limit`), whereas required parameters and mutating/financial tools (e.g., `orders.refund_order.amount_cents`) strictly reject out-of-range inputs.
+
+---
+
+## 7. Online Metric-Learning Alignment & OOV-IDF Dominance (`src/online_learning.rs`, v0.0.4)
+
+To adapt to organization-specific jargon and confusable sibling margins without neural retraining or catastrophic forgetting, `OnlineToolAligner` maintains per-tool EMA query centroids $\mathbf{c}_t \in \mathbb{R}^{128}$, diagonal metric weights $\mathbf{w} \in [0.5, 2.5]^{128}$, and a precision-gated token-alias table $(w, t) \mapsto (\text{pos}, \text{neg})$:
+
+1. **Weighted Mahalanobis-Diagonal Affinity:**
+   $$s_{\text{online}}(q, t) = \frac{\langle \mathbf{w} \odot \mathbf{e}_q,\; \mathbf{c}_t \rangle}{\|\mathbf{w} \odot \mathbf{e}_q\|_2\,\|\mathbf{c}_t\|_2}$$
+2. **Closed-Form Triplet Hinge Subgradient:** For each positive trace $(q, t^+)$ and hard negative $t^-$ violating $s_{\text{online}}(q, t^+) - s_{\text{online}}(q, t^-) < m$ ($m = 0.28$), $\mathbf{c}_{t^+}$ is pulled toward $\mathbf{e}_q$, $\mathbf{c}_{t^-}$ is repelled, and diagonal weights update via $w_d \leftarrow \text{clip}\big(w_d + \eta_w e_{q,d}(c_{t^+,d} - c_{t^-,d}),\; 0.5,\; 2.5\big)$.
+3. **OOV-IDF Dominance (Round 9 Discovery):** Under max-normalized BM25, an out-of-vocabulary jargon token ($\text{df}(w) = 0$) contributes $0$ while any incidental in-vocabulary word saturates $\text{BM25}/\text{BM25}_{\max} = 1.0$. Any unique-tool learned alias for an OOV token with precision $\frac{\text{pos}}{\text{pos}+\text{neg}} \ge 0.80$ receives maximum-IDF equivalence ($\le 0.94$) alongside symmetric hard-negative suppression and learned Aspect Facility Location credit.
+4. **Security Dominance Invariant:** Online alignment NEVER overrides symbolic `LogicEngine` preconditions, `PolicyEngine`, or `MCP-Guard`/`ETDI` quarantines, and returns exact `0.0` at cold start.
+
+---
+
+## 8. IFC Product-Lattice Propagation in Sandboxed `lattice.exec` (`src/codemode.rs`, v0.0.4)
+
+Every variable binding `$v` inside the bounded `CodeModeVm` (no shell, no loops, hard `max_steps` / `max_output_bytes` / `max_wall_ms` caps) carries a pair `(JsonValue, SecurityLabel)`. When step $k$ calls tool $t$ with arguments referencing bindings $\{\$v_1, \dots, \$v_r\}$:
+
+$$\ell_{\text{in}} = \ell_{\text{caller}} \otimes \bigotimes_{j=1}^{r} \ell(\$v_j) = \left(\max_j c_j,\; \min_j i_j\right)$$
+
+The call is dispatched directly through `ToolLattice::execute_calls` under $\ell_{\text{in}}$:
+- **Secret→Egress Blocked:** If any referenced `$v_j` carries `Confidentiality::Secret` and `external_egress(t)`, `IfcRuntime` rejects the pipeline before execution.
+- **Untrusted→Verified Hijack Blocked:** If any referenced `$v_j` carries `Integrity::Untrusted` and `min_input_integrity(t) > Untrusted`, `IfcRuntime` rejects the pipeline before execution.
+- **Output Label Inheritance:** Bound result `$out` receives $\ell_{\text{out}} = \ell_{\text{in}} \otimes (c_{\text{out}}(t), i_{\text{out}}(t))$.

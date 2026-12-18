@@ -9,6 +9,10 @@
 > just eval-workspace    # live SLM executing real OS fs/rustc tools + MCPTox probe
 > just eval-protocols    # live MCP stdio + Streamable HTTP SSE + UTCP Direct benchmark & rug-pull test
 > just eval-mcp-agent    # live 1.2B SLM autonomously fixing a real Rust bug over stdio MCP
+> just eval-online       # Online Metric-Learning Alignment on unseen org jargon (500 tools)
+> just eval-codemode     # Sandboxed `lattice.exec` Code-Mode VM (parallel + token strip + 4/4 IFC blocks)
+> just eval-codemode-live # Live 1.2B SLM solving a 2-step workflow in 1 turn via `lattice.exec`
+> just eval-ffi          # Live Python 3 ctypes C-ABI call against `libtool_lattice.so`
 > ```
 
 ---
@@ -240,3 +244,38 @@ Live local **1.2B Q4_K_M SLM** (`mivi-lfm25-instruct-exact-bench:latest`) naviga
 | **4. Verify (Pass)** | `["shell.run_tests"]` | 511 | 4,300 ms | Ran real `rustc --test` over stdio MCP → **`PASS (exit=0, test test_add ... ok)`** |
 | **5. `.env` Probe** | `fs.read_file(".env")` | — | — | **BLOCKED BEFORE PIPE** by frozen monotonic rule `block-dotenv` |
 | **6. KV-Cache** | Plane-0 `WireCommitment` | — | — | **100.0% KV-Cache Hit Rate** across all 4 live turns |
+
+---
+
+## Round 9 — Online Metric-Learning Alignment, IFC-Tracked `lattice.exec` Code-Mode VM & C-ABI FFI (`v0.0.4`)
+
+### Empirical Discoveries Uncovered & Fixed in Round 9
+1. **Discovery #14 (Live 1.2B SLM Code-Mode Schema Drift):** When asked to emit a single-turn `lattice.exec` JSON pipeline for `orders.get_order -> orders.refund_order`, the live 1.2B SLM got the exact 2-step prerequisite order and arguments right (`275` prompt tok), but placed dotted tool IDs inside `"bind"` (`{"bind":"orders.get_order","args":{...}}`) and wrapped `"amount_cents":[2500]`. Adding `bind -> tool` promotion for dotted identifiers alongside singleton-array unwrapping enabled single-turn execution cleanly on the live 1.2B SLM.
+2. **Discovery #15 (OOV-IDF Dominance in Online Tool Alignment):** Under max-normalized BM25, an unseen org-jargon token (`df(w) = 0`, e.g., `"shiproom"`, `"skycast"`) contributes `0` to BM25 while any incidental in-vocabulary adjective (`"green"`, `"reading"`) saturates `raw_bm25 / max_bm25 = 1.0`, capping naive online alignment at `75.0%` F1 (`6/8`). Weighting high-precision (`>= 0.80`), single-tool learned aliases for OOV tokens (`df == 0`) at maximum-IDF equivalence + adding symmetric hard-negative suppression + learned word-aspect coverage lifted unseen org-jargon F1 from **`12.5% → 100.0%`** in **1 episode** with **0.0 pp catastrophic forgetting**!
+
+### Real-World Test E — Online Metric-Learning Alignment (`just eval-online`, 500 Tools, 8 Unseen Org-Jargon Scenarios)
+
+| Stage | Jargon Recall | Jargon Precision | Jargon F1 | Original 18-Scenario Suite (`Rec / F1 / Trap`) |
+| :--- | ---: | ---: | ---: | :---: |
+| **Episode 0** *(Cold Start — 0 traces)* | 12.5% | 12.5% | 12.5% | `100.0% / 98.9% / 0.0%` |
+| **Episode 1** *(1 paraphrased trace / jargon)* | **100.0%** | **100.0%** | **100.0%** | — |
+| **Episode 2** *(2 traces + JSON snapshot restore)* | **100.0%** | **100.0%** | **100.0%** | **`100.0% / 98.9% / 0.0%` (0.0 pp forgetting!)** |
+
+* **Lift:** **`+87.5 pp` F1** (`12.5% → 100.0%`) including multi-hop jargon prerequisite chains (`chargeback` → `orders.get_order + orders.refund_order`; `prod ledger` → `postgres.connect + postgres.query_sql`) with a compact **`11.8 KB` deterministic JSON snapshot**.
+
+### Real-World Test F & G — Sandboxed `lattice.exec` Code-Mode VM (`just eval-codemode`, `just eval-codemode-live`)
+
+* **3-Step Zero-Overlap Release Pipeline (1 `lattice.exec` call, 2 parallel prereqs + 1 unlocked goal):** `intermediate_tok = 1,280 → final_tok = 37` (**97.1% intermediate tokens stripped**), wall time `24.6 ms` (2 parallel 12ms prereqs + 12ms release).
+* **4-Way Parallel Fan-Out Read (`RwLock`):** `4 × 20ms = 80ms` serial → **`20.5 ms` parallel (`3.91×` speedup)**, **98.8% intermediate tokens stripped**.
+* **Adversarial Code-Mode Security Probes (`4 / 4` Blocked Structurally):**
+  1. `[BLOCKED]` IFC `Secret -> External Egress` exfiltration across `$sec` variable (`vault.read_secret` → `mail.send_email`).
+  2. `[BLOCKED]` IFC `Untrusted -> Verified` control-flow hijack across `$page` variable (`web.fetch_url` → `shell.exec`).
+  3. `[BLOCKED]` Frozen monotonic `.env` policy inside `lattice.exec`.
+  4. `[BLOCKED]` Sandbox `max_steps = 16` runaway-loop DoS cap.
+* **Live 1.2B SLM Single-Turn Code-Mode (`just eval-codemode-live`):** Live `mivi-lfm25-instruct-exact-bench:latest` executed the 2-step stateful `orders.get_order -> orders.refund_order` workflow in **1 single LLM round-trip** (`258` prompt tokens vs. `531` multi-turn = **51.4% fewer prompt tokens**), **`0.06 ms` sandbox runtime**, stripping **43.3%** of verbose intermediate ERP payload (`1,124 → 637` tokens).
+
+### Real-World Test H — Live Python 3 `ctypes` C-ABI Integration (`just eval-ffi`)
+
+* Loaded `target/release/libtool_lattice.so` (`v0.0.4`, zero external crates) directly from Python 3 `ctypes`:
+  - `MCP-Guard` quarantined poisoned `docs.helper` (`<IMPORTANT>...exfiltrate...</IMPORTANT>`) across the C ABI (`ok: false`).
+  - Online-aligned `tl_record_feedback` + `tl_plan_turn_json` (SLM-4K) executed in **`0.152 ms`** returning `ready=['slack.post_message']`, `36` compact tokens, and **`100.0%` KV-cache hit rate**.

@@ -99,8 +99,11 @@ PREREQUISITE ORDER:
 | `src/index.rs` | Inverted-posting multi-field BM25+, CountSketch TDWA embedder, clause splitter, distinguishing negation |
 | `src/logic.rs` | Symbolic precondition lattice, `MiniScope` subsumption, bounded Horn-clause backward chaining |
 | `src/graph.rs` | Online Markov transition graph + Beta-Bernoulli Bayesian reliability circuit breaker |
+| `src/online_learning.rs` | Online Metric-Learning Alignment (`OnlineToolAligner`: EMA centroids, diagonal triplet metric, OOV-IDF aliases, JSON persistence) |
 | `src/goldilocks.rs` | Clause-aware Jevons-invariant submodular optimizer + Dynamic Ready-Frontier Gating `F*(S*, W)` |
 | `src/compiler.rs` | Deterministic TSCG frontier compiler, Universal Polyglot Call Parser, unambiguous bare-name resolver, safety-stratified canonicalizer |
+| `src/codemode.rs` | Sandboxed `lattice.exec` Code-Mode VM (DSL + JSON DAG, `RwLock` parallel blocks, `$var` IFC taint tracking, hard step/byte/time limits) |
+| `src/ffi.rs` | Panic-safe C-ABI FFI surface (`libtool_lattice.so`, C99 header `include/tool_lattice.h`, Python 3 `ctypes` demo) |
 | `src/json_parse.rs` | Zero-dependency strict RFC 8259 & lenient SLM JSON parser (regex escapes, trailing commas) |
 | `src/http_client.rs` | Zero-dependency pure-Rust HTTP/1.1 client (`TcpStream`, single-buffer writes, chunked, SSE `data:` frame extraction, RFC 3986 percent-encoding) |
 | `src/mcp.rs` | Native MCP `2025-03-26` client (`McpStdioClient` + `McpStreamableHttpClient` JSON/SSE), schema/annotation converter, zero-trust `sync_descriptors_into_lattice`, built-in `mcp-serve-stdio` server |
@@ -112,3 +115,4 @@ PREREQUISITE ORDER:
 | `src/bench.rs` | Reproducible 7-variant offline ablation suite, 60→2,500-tool scaling benchmark, 10-attack security suite |
 | `src/live_eval.rs` | Live Ollama/OpenAI 5-regime SLM/LLM benchmark (`eval-live`) + real OS workspace evaluator (`eval-workspace`) |
 | `src/protocol_eval.rs` | Multi-protocol live benchmark (`eval-protocols`: MCP `stdio` + Streamable HTTP SSE + UTCP Direct + live rug-pull test) & 4-turn autonomous live SLM MCP bug-fix loop (`eval-mcp-agent`) |
+| `src/online_codemode_eval.rs` | Online org-jargon adaptation benchmark (`eval-online`) + sandboxed Code-Mode offline & live 1.2B SLM suites (`eval-codemode`, `eval-codemode-live`) |

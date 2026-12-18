@@ -26,8 +26,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::graph::ToolTransitionGraph;
-use crate::index::{extract_intent_clauses, HybridToolIndex, SemanticEmbedder};
+use crate::index::{extract_intent_clauses, tokenize_query_terms, HybridToolIndex, SemanticEmbedder};
 use crate::logic::{Feasibility, LogicEngine};
+use crate::online_learning::OnlineToolAligner;
 use crate::types::{ContextBudget, ToolDescriptor, WorldState};
 
 /// Hyperparameters for the Round-4 Clause-Aware Jevons-Invariant Goldilocks objective.
@@ -253,6 +254,42 @@ impl GoldilocksOptimizer {
     where
         F: Fn(&ToolDescriptor) -> usize,
     {
+        self.select_with_aligner(
+            query,
+            tools,
+            index,
+            embedder,
+            graph,
+            world,
+            budget,
+            prev_tool,
+            prev_working_set,
+            None,
+            token_cost_fn,
+        )
+    }
+
+    /// Selects `S*` incorporating optional online metric-learning & alias alignment
+    /// (`OnlineToolAligner`). When `aligner` is `None` or empty, output is identical
+    /// to cold-start `select`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_with_aligner<F>(
+        &self,
+        query: &str,
+        tools: &[&ToolDescriptor],
+        index: &HybridToolIndex,
+        embedder: &dyn SemanticEmbedder,
+        graph: &ToolTransitionGraph,
+        world: &WorldState,
+        budget: ContextBudget,
+        prev_tool: Option<&str>,
+        prev_working_set: &BTreeSet<String>,
+        aligner: Option<&OnlineToolAligner>,
+        token_cost_fn: F,
+    ) -> WorkingSetPlan
+    where
+        F: Fn(&ToolDescriptor) -> usize,
+    {
         let by_id: BTreeMap<&str, &ToolDescriptor> =
             tools.iter().map(|t| (t.id.as_str(), *t)).collect();
 
@@ -298,6 +335,29 @@ impl GoldilocksOptimizer {
                 {
                     rel_map.entry(succ_id.clone()).or_insert(0.0);
                     funnel_ids.push(succ_id);
+                }
+            }
+        }
+
+        // Step 1b: Online Metric-Learning & Alias Alignment (`OnlineToolAligner`, v0.0.4).
+        // Seeds zero-BM25-overlap learned jargon tools into the funnel and refines margins.
+        let active_aligner = aligner.filter(|a| !a.is_empty());
+        if let Some(al) = active_aligner {
+            let q_terms = tokenize_query_terms(query);
+            let q_vec = embedder.embed(&q_terms.join(" "));
+            for (aligned_id, _boost) in al.top_aligned_candidates(&q_terms, &q_vec, 6) {
+                if by_id.contains_key(aligned_id.as_str()) && funnel_set.insert(aligned_id.clone()) {
+                    rel_map.entry(aligned_id.clone()).or_insert(0.0);
+                    funnel_ids.push(aligned_id);
+                }
+            }
+            for id in &funnel_ids {
+                let boost = al.alignment_boost_with_oov(&q_terms, &q_vec, id, |t| {
+                    index.doc_freq(t) == 0
+                });
+                if boost.abs() > 1e-6 {
+                    let entry = rel_map.entry(id.clone()).or_insert(0.0);
+                    *entry = (*entry + boost).clamp(0.0, 1.0);
                 }
             }
         }
@@ -398,7 +458,23 @@ impl GoldilocksOptimizer {
 
         let clause_maps: Vec<BTreeMap<String, f64>> = clauses
             .iter()
-            .map(|c| index.score_clause_subset(c, &feasible_pool, embedder))
+            .map(|c| {
+                let mut cmap = index.score_clause_subset(c, &feasible_pool, embedder);
+                if let Some(al) = active_aligner {
+                    let c_terms = tokenize_query_terms(c);
+                    let c_vec = embedder.embed(&c_terms.join(" "));
+                    for id in &feasible_pool {
+                        let boost = al.alignment_boost_with_oov(&c_terms, &c_vec, id, |t| {
+                            index.doc_freq(t) == 0
+                        });
+                        if boost.abs() > 1e-6 {
+                            let e = cmap.entry(id.clone()).or_insert(0.0);
+                            *e = (*e + boost).clamp(0.0, 1.0);
+                        }
+                    }
+                }
+                cmap
+            })
             .collect();
 
         let aspects = index.extract_query_aspects(query);
@@ -407,7 +483,14 @@ impl GoldilocksOptimizer {
         for id in &active_pool {
             let vec: Vec<f64> = aspects
                 .iter()
-                .map(|(a, _)| index.aspect_coverage(id, a))
+                .map(|(a, _)| {
+                    let base_cov = index.aspect_coverage(id, a);
+                    if let Some(al) = active_aligner {
+                        base_cov.max(al.aspect_alias_coverage(a, id))
+                    } else {
+                        base_cov
+                    }
+                })
                 .collect();
             aspect_cov_cache.insert(id.clone(), vec);
         }

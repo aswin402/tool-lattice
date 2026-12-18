@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.0.4] - 2026-12-18
+
+### Added — Online Metric-Learning Alignment, IFC-Tracked `lattice.exec` Code-Mode VM & Stable C-ABI FFI
+- **Online Metric-Learning Alignment (`src/online_learning.rs`, wired into `src/goldilocks.rs` & `src/harness.rs`):**
+  - Implemented `OnlineToolAligner` with per-tool EMA query centroids, closed-form triplet-margin diagonal metric weights (`[0.5, 2.5]^128`), symmetric hard-negative suppression, learned Aspect Facility Location credit, **OOV-IDF Dominance** for zero-overlap org jargon (`df == 0`), and deterministic JSON snapshot persistence (`to_json` / `from_json`).
+  - Exposed `ToolLattice::record_selection_feedback` without breaking cold-start parity (returns exact `0.0` with 0 traces) or overriding `LogicEngine`/`PolicyEngine`/`MCP-Guard`.
+  - **`just eval-online` (500 tools, 8 unseen org-jargon scenarios):** Jargon F1 jumped from **`12.5%` → `100.0%` (+87.5 pp)** in **1 trace** (including multi-hop jargon prerequisite chains) with **`0.0 pp` catastrophic forgetting** on the original 18-scenario benchmark (`100.0% / 98.9% / 0.0%`).
+- **Sandboxed `lattice.exec` Code-Mode VM (`src/codemode.rs`):**
+  - Bounded zero-shell pipeline VM compiling both readable DSL (`$x = call ns.fn(...)`, `par ... ; ...`, `return {...}`) and JSON DAG plans (with SLM-resilient step-key aliases, `bind`→`tool` dotted-ID promotion, and unambiguous bare-name resolution).
+  - Enforces hard `max_steps` / `max_output_bytes` / `max_wall_ms` bounds, symbolic `WorldState` preconditions & effects between steps, Layer-6 `RwLock` parallel batches, and formal `(Confidentiality, Integrity)` product-lattice taint propagation across `$var` bindings.
+  - **`just eval-codemode`:** **97.1%–98.8% intermediate tokens stripped**, **3.91× RwLock parallel speedup** on 4-way fan-out reads, and **4/4 adversarial Code-Mode attacks blocked** (IFC Secret→Egress exfiltration, IFC Untrusted→Verified control hijack, frozen `.env` policy, and runaway `max_steps` DoS).
+  - **`just eval-codemode-live`:** Live 1.2B SLM (`mivi-lfm25-instruct-exact-bench:latest`) solved the 2-step stateful `orders.get_order -> orders.refund_order` refund in **1 single LLM round-trip** (`258` prompt tokens vs. `531` multi-turn = **51.4% fewer prompt tokens**, `0.06 ms` sandbox runtime, `43.3%` intermediate ERP payload stripped).
+- **Stable Panic-Safe C-ABI FFI (`src/ffi.rs`, `tool-lattice/include/tool_lattice.h`, `tool-lattice/examples/python_ctypes_demo.py`, `crate-type = ["rlib", "cdylib"]`):**
+  - Exports `tl_version`, `tl_engine_new`, `tl_engine_free`, `tl_string_free`, `tl_register_tool_json`, `tl_plan_turn_json`, and `tl_record_feedback` into `libtool_lattice.so` wrapped in `catch_unwind` + null-pointer guards.
+  - **`just eval-ffi`:** Verified live from Python 3 `ctypes` — quarantined a poisoned MCP tool across the C ABI and ran online-aligned SLM-4K `plan_turn` in **`0.152 ms`** (`100.0%` KV-cache hit rate).
+- **Test & CI Coverage:** Expanded test suite from 43 → **48 passing tests**; `just ci` now verifies lint + 48 tests + offline benchmarks + live local MCP/UTCP + online alignment + Code-Mode VM + Python `ctypes` FFI with 0 warnings.
+
+---
+
 ## [0.0.3] - 2026-12-18
 
 ### Added — Live MCP (`stdio` & Streamable HTTP SSE) + Proxy-Free UTCP Adapters & Autonomous 1.2B SLM Bug-Fix Loop

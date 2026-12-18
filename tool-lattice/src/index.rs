@@ -260,6 +260,10 @@ impl HybridToolIndex {
             .map(|&i| self.tools[i].verbose_tokens)
     }
 
+    pub fn doc_freq(&self, term: &str) -> usize {
+        *self.df.get(term).unwrap_or(&0)
+    }
+
     pub fn idf(&self, term: &str) -> f64 {
         let n = self.tools.len().max(1) as f64;
         let doc_freq = *self.df.get(term).unwrap_or(&0) as f64;

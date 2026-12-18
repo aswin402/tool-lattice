@@ -9,6 +9,9 @@ use tool_lattice::live_eval::{
     run_live_model_eval, run_live_model_eval_regimes, run_real_workspace_eval, LiveRegime,
 };
 use tool_lattice::mcp::run_mcp_stdio_demo_server;
+use tool_lattice::online_codemode_eval::{
+    run_codemode_benchmark, run_live_codemode_slm_eval, run_online_alignment_benchmark,
+};
 use tool_lattice::protocol_eval::{run_live_mcp_agent_bugfix, run_live_protocol_benchmark};
 use tool_lattice::types::{ContextBudget, WorldState};
 
@@ -64,6 +67,36 @@ fn main() {
             }
         }
         "eval-protocols" => print_protocol_benchmark(),
+        "eval-online" => {
+            if let Err(e) = run_online_alignment_benchmark() {
+                eprintln!("eval-online error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-codemode" => {
+            if let Err(e) = run_codemode_benchmark() {
+                eprintln!("eval-codemode error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-codemode-live" => {
+            let model = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("mivi-lfm25-instruct-exact-bench:latest");
+            let host = args.get(3).map(String::as_str).unwrap_or("127.0.0.1:11434");
+            match run_live_codemode_slm_eval(model, host) {
+                Ok(true) => {}
+                Ok(false) => {
+                    eprintln!("eval-codemode-live did not complete all steps");
+                    std::process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("eval-codemode-live error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "eval-mcp-agent" => {
             let model = args
                 .get(2)
@@ -92,7 +125,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
+                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | eval-online | eval-codemode | eval-codemode-live [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
             );
         }
     }

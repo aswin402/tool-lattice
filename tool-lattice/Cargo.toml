@@ -1,6 +1,6 @@
 [package]
 name = "tool-lattice"
-version = "0.0.3"
+version = "0.0.4"
 edition = "2021"
 license = "MIT"
 description = "Model-agnostic mathematical tool management, logic-gated Goldilocks working-set optimization, compact schema compilation, KV-cache-stable wire commitment, and zero-trust security kernel for AI agent harnesses."
@@ -8,6 +8,7 @@ description = "Model-agnostic mathematical tool management, logic-gated Goldiloc
 [lib]
 name = "tool_lattice"
 path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "tool-lattice"
