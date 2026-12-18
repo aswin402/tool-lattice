@@ -121,17 +121,29 @@ eval-server:
 eval-live-v006 MODEL=default_model HOST=default_host:
     forge run --release --manifest-path {{manifest}} -- eval-live-v006 "{{MODEL}}" "{{HOST}}"
 
+# REAL-WORLD TEST O: Declarative `tool-lattice.json` Multi-Backend Federation (MCP stdio + MCP HTTP SSE + UTCP + SKILL.md + Hash-Chained Audit)
+eval-federation:
+    forge run --release --manifest-path {{manifest}} -- eval-federation
+
+# REAL-WORLD TEST P: Live 1.2B SLM Autonomous Multi-Protocol Agent (MCP stdio + UTCP Direct through ONE Federated Gateway)
+eval-live-v007 MODEL=default_model HOST=default_host:
+    forge run --release --manifest-path {{manifest}} -- eval-live-v007 "{{MODEL}}" "{{HOST}}"
+
+# REAL-WORLD TEST Q: Live Node.js execution against compiled `tool_lattice.wasm` (zero npm deps, pure WebAssembly.instantiate)
+eval-wasm: build-wasm
+    node tool-lattice/examples/wasm_edge_demo.mjs
+
 # Run standalone MCP `2025-03-26` Streamable HTTP + REST router daemon (`tool-lattice serve`)
 serve BIND="127.0.0.1:8787" WORKSPACE="." CATALOG="60":
     forge run --release --manifest-path {{manifest}} -- serve --bind "{{BIND}}" --workspace "{{WORKSPACE}}" --catalog "{{CATALOG}}"
 
-# Cross-compile core library (19 zero-dep modules) to real `wasm32-unknown-unknown` & `wasm32-wasip2` artifacts
+# Cross-compile core library (20 zero-dep modules + WASM Edge ABI) to real `wasm32-unknown-unknown` & `wasm32-wasip2` artifacts
 build-wasm:
     mkdir -p tool-lattice/target/wasm32-unknown-unknown/release tool-lattice/target/wasm32-wasip2/release
-    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type rlib --target wasm32-unknown-unknown -C opt-level=3 -C panic=abort -D warnings tool-lattice/src/lib.rs --out-dir tool-lattice/target/wasm32-unknown-unknown/release
-    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type cdylib --target wasm32-unknown-unknown -C opt-level=3 -C lto=thin -C panic=abort -D warnings tool-lattice/src/lib.rs -o tool-lattice/target/wasm32-unknown-unknown/release/tool_lattice.wasm
-    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type rlib --target wasm32-wasip2 -C opt-level=3 -C panic=abort -D warnings tool-lattice/src/lib.rs --out-dir tool-lattice/target/wasm32-wasip2/release
-    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type cdylib --target wasm32-wasip2 -C opt-level=3 -C lto=thin -C panic=abort -D warnings tool-lattice/src/lib.rs -o tool-lattice/target/wasm32-wasip2/release/tool_lattice.wasm
+    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type rlib --target wasm32-unknown-unknown -C opt-level=z -C panic=abort -D warnings tool-lattice/src/lib.rs --out-dir tool-lattice/target/wasm32-unknown-unknown/release
+    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type cdylib --target wasm32-unknown-unknown -C opt-level=z -C lto=fat -C codegen-units=1 -C strip=symbols -C panic=abort -D warnings tool-lattice/src/lib.rs -o tool-lattice/target/wasm32-unknown-unknown/release/tool_lattice.wasm
+    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type rlib --target wasm32-wasip2 -C opt-level=z -C panic=abort -D warnings tool-lattice/src/lib.rs --out-dir tool-lattice/target/wasm32-wasip2/release
+    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type cdylib --target wasm32-wasip2 -C opt-level=z -C lto=fat -C codegen-units=1 -C strip=symbols -C panic=abort -D warnings tool-lattice/src/lib.rs -o tool-lattice/target/wasm32-wasip2/release/tool_lattice.wasm
     ls -lh tool-lattice/target/wasm32-unknown-unknown/release/tool_lattice.wasm tool-lattice/target/wasm32-wasip2/release/tool_lattice.wasm
 
 # Inspect release binary size breakdown via Forge
@@ -142,5 +154,5 @@ size:
 timings:
     cd tool-lattice && forge timings --release
 
-# Full local CI gate (lint + fast tests + offline benchmarks + MCP/UTCP + online + codemode + embedders + delegation + skills + server + Python FFI + WASM)
-ci: lint test bench eval-protocols eval-online eval-codemode eval-embedders eval-delegation eval-skills eval-server eval-ffi build-wasm
+# Full local CI gate (lint + fast tests + offline benchmarks + MCP/UTCP + online + codemode + embedders + delegation + skills + server + federation + Python FFI + live WASM Node host)
+ci: lint test bench eval-protocols eval-online eval-codemode eval-embedders eval-delegation eval-skills eval-server eval-federation eval-ffi eval-wasm

@@ -37,6 +37,9 @@
     "eval-skills": "just eval-skills",
     "eval-server": "just eval-server",
     "eval-live-v006": "just eval-live-v006",
+    "eval-federation": "just eval-federation",
+    "eval-live-v007": "just eval-live-v007",
+    "eval-wasm": "just eval-wasm",
     "serve": "just serve",
     "build-wasm": "just build-wasm"
   },

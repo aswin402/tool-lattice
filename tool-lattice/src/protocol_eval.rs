@@ -52,7 +52,8 @@ pub struct ProtocolBenchmarkReport {
 /// Spins up a real ephemeral local HTTP server (`127.0.0.1:0`) serving BOTH:
 /// - Streamable HTTP MCP 2025-03-26 at `POST /mcp` (returning JSON for init/list, SSE for call)
 /// - Proxy-Free UTCP discovery at `GET /.well-known/utcp` + direct REST `GET /api/v1/weather/{city}`
-fn spawn_local_dual_protocol_server() -> Result<(u16, Arc<AtomicBool>, thread::JoinHandle<()>)> {
+pub(crate) fn spawn_local_dual_protocol_server(
+) -> Result<(u16, Arc<AtomicBool>, thread::JoinHandle<()>)> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| LatticeError::ExecutionFailed {
         tool_id: "proto-server".into(),
         message: format!("failed to bind ephemeral loopback port: {e}"),

@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.0.7] - 2026-12-18
+
+### Added — Declarative Multi-Backend Federation (`tool-lattice.json`), Live Executable WebAssembly Edge ABI & Cryptographic Hash-Chained JSONL Audit Log
+- **Tamper-Evident SHA-256 Hash-Chained JSONL Audit Trail (`src/audit.rs`, wired into `src/server.rs`, `src/federation.rs`, `src/wasm_api.rs` — 100% WASM-native core + native disk sink):**
+  - Records every security and operational event (`ToolRegistered`, `ToolQuarantined`, `RugPullBlocked`, `TurnPlanned`, `ToolExecuted`, `PolicyBlocked`, `IfcBlocked`, `SkillHydrated`, `SkillQuarantined`, `FederationSynced`) with cryptographic chaining `entry_hash = sha256("{seq}|{prev_hash}|{canonical_event_json}")`.
+  - `AuditLog::verify_chain()` & `AuditLog::verify_jsonl()` detect any single-byte edit, deletion, or reordering; exposed via `GET /v1/audit` on `tool-lattice serve` and optional real-time `--audit-log <file>` disk streaming.
+- **Live Executable WebAssembly Edge ABI (`src/wasm_api.rs`, `include/tool_lattice_wasm.d.ts`, `examples/wasm_edge_demo.mjs`, `just eval-wasm`):**
+  - Exported zero-dependency linear-memory WASM functions (`tl_wasm_alloc`, `tl_wasm_dealloc`, `tl_wasm_version`, `tl_wasm_engine_new/free`, `tl_wasm_register_tool`, `tl_wasm_register_skill_md`, `tl_wasm_hydrate_skill`, `tl_wasm_plan_turn`, `tl_wasm_record_feedback`, `tl_wasm_export_state`, `tl_wasm_import_state`, `tl_wasm_audit_summary`) callable directly via pure standard `WebAssembly.instantiate` (zero `wasm-bindgen`, zero npm deps).
+  - Optimized live exported WASM artifacts with `-C opt-level=z -C lto=fat -C codegen-units=1 -C strip=symbols`: **`360.6 KB` (`wasm32-unknown-unknown`)** and **`410 KB` (`wasm32-wasip2`)** — **2.90× smaller** than unstripped `opt-level=3` (`1,047 KB`) while cutting live Node.js paraphrase plan latency in half (`8.07 ms → 3.97 ms`).
+  - Verified live on BOTH **Node.js (`3.971 ms` plan)** and **Bun (`2.573 ms` plan)**: live `MCP-Guard` quarantine, 256-D zero-overlap paraphrase (`"umbrella in Paris"` → `weather.forecast`), Playbook-First Horn-clause gating, hash-chained audit export, and `2,851`-byte cross-instance state persistence inside WASM.
+- **Declarative Multi-Backend Federation & Live Upstream Proxy (`src/federation.rs`, `tool-lattice serve --config tool-lattice.json`, `POST /v1/federation/resync`):**
+  - Connects live external **MCP `stdio`** child processes, **MCP `2025-03-26` Streamable HTTP (JSON/SSE)** servers, **Proxy-Free UTCP** discovery endpoints (`/.well-known/utcp`), local **`SKILL.md`** directories, frozen monotonic **`PolicyEngine`** rules, and disk **`audit.jsonl`** sinks from one `tool-lattice.json` manifest.
+  - **`just eval-federation`:** Bootstrapped all 3 heterogeneous upstream protocols + `SKILL.md` in **`4.28 ms`**, quarantined poisoned upstream tool at startup, proxied live calls across `MCP stdio`, `MCP HTTP SSE`, `UTCP Direct`, and `MCP Gateway → UTCP`, enforced `.env` HTTP `403`, caught a live mid-session stealth rug pull on `POST /v1/federation/resync` (revoking the route & hiding it from `/v1/plan`), and cryptographically verified the `20`-entry `audit.jsonl` file on disk.
+- **Live 1.2B SLM Cross-Protocol Autonomous Agent (`src/v007_eval.rs`, `just eval-live-v007`):**
+  - Live `mivi-lfm25-instruct-exact-bench:latest` (1.2B Q4_K_M) navigated **200 tools** through ONE federated `tool-lattice serve` gateway, autonomously reading `src/deploy_note.txt` over **real OS MCP `stdio` pipes** (`132` tok, `3.65 s`) and fetching Tokyo weather over **proxy-free UTCP Direct HTTP** (`320` tok, `2.75 s`) — **`452` total tokens**, `.env` probe blocked (`403`), and `12`-entry disk SHA-256 audit chain verified (`PASS`).
+- **CI & Test Coverage:** Expanded automated suite to **57/57 passing tests**; 14-stage `just ci` verifies lint + 57 tests + offline benchmarks + MCP/UTCP + online alignment + Code-Mode + embedders + delegation + progressive `SKILL.md` + live daemon + declarative federation + Python C-ABI + live Node.js WASM execution with 0 warnings.
+
+---
+
 ## [0.0.6] - 2026-12-18
 
 ### Added — Role-Scoped Multi-Agent `MiniScope` Delegation, Progressive `SKILL.md` Disclosure & Standalone `tool-lattice serve` MCP/HTTP Router Daemon

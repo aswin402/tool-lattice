@@ -113,7 +113,10 @@ PREREQUISITE ORDER:
 | `src/security.rs` | 3-stage `MCP-Guard` poisoning scanner (`scan_untrusted_text`), IFC taint + opaque `$ref_N` / `$child_` handles, `Progent` monotonic policy, `MiniScope` capability lattice meet (`scope_meet`) & `PolicyEngine::derive_child` |
 | `src/delegation.rs` | Role-scoped multi-agent `MiniScope` sub-harnesses (`ChildRoleSpec`, `DelegatedAgent`, `spawn_child`, `ingest_child_outcome`), cross-agent IFC taint conservation & verified-only learning merge-back (WASM-native) |
 | `src/skills.rs` | Zero-trust progressive `SKILL.md` disclosure loader (`SkillCatalog`, YAML frontmatter + `## Section` parser, `MCP-Guard` + `ETDI` SHA-256 tamper pinning, L0→L1→L2 hydration, native directory scanner) |
-| `src/server.rs` | Standalone zero-dep `tool-lattice serve` MCP `2025-03-26` Streamable HTTP (`POST /mcp`, 4 KV-stable bridge meta-tools) + REST control-plane daemon (`/health`, `/v1/*`) |
+| `src/server.rs` | Standalone zero-dep `tool-lattice serve` MCP `2025-03-26` Streamable HTTP (`POST /mcp`, 4 KV-stable bridge meta-tools) + REST control-plane daemon (`/health`, `/v1/*`, `/v1/audit`, `/v1/federation/resync`) |
+| `src/federation.rs` | Declarative `tool-lattice.json` multi-backend federation hub (`FederatedHub`: live MCP `stdio`, MCP HTTP SSE, UTCP Direct HTTP, `SKILL.md` dirs, frozen policies, hot-resync rug-pull route revocation) |
+| `src/audit.rs` | Tamper-evident SHA-256 hash-chained JSONL security & telemetry `AuditLog` (`verify_chain`, `verify_jsonl`, native append-only file sink, WASM-native core) |
+| `src/wasm_api.rs` | Zero-dependency WebAssembly linear-memory Edge ABI (`tl_wasm_*`, `include/tool_lattice_wasm.d.ts`, `examples/wasm_edge_demo.mjs` — `360.6 KB` live executable `.wasm`) |
 | `src/scheduler.rs` | `RwLock` lock-partitioned parallel-read / exclusive-write batch scheduler (with deterministic single-threaded `wasm32` fallback) |
 | `src/harness.rs` | Unified `ToolLattice` facade (`with_embedder`, `with_shared_embedder`, `execute_calls_labeled`, `export_learned_state_json` / `import_learned_state_json`) |
 | `src/bench.rs` | Reproducible 7-variant offline ablation suite, 60→2,500-tool scaling benchmark, 10-attack security suite |
@@ -122,3 +125,4 @@ PREREQUISITE ORDER:
 | `src/online_codemode_eval.rs` | Online org-jargon adaptation benchmark (`eval-online`) + sandboxed Code-Mode offline & live 1.2B SLM suites (`eval-codemode`, `eval-codemode-live`) |
 | `src/embedder_eval.rs` | Pluggable embedder comparison (`eval-embedders`) + live 1.2B SLM 6-task zero-overlap paraphrase benchmark (`eval-live-paraphrase`) |
 | `src/v006_eval.rs` | Multi-agent delegation (`eval-delegation`), progressive `SKILL.md` (`eval-skills`), live router daemon (`eval-server`), and live 1.2B SLM end-to-end (`eval-live-v006`) suites |
+| `src/v007_eval.rs` | Declarative multi-backend federation (`eval-federation`) & live 1.2B SLM cross-protocol MCP `stdio` + UTCP Direct (`eval-live-v007`) suites |

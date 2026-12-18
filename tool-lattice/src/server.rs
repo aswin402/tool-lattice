@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use crate::audit::{AuditEventKind, AuditLog};
 use crate::codemode::{parse_codemode_program, CodeModeLimits, CodeModeVm};
 use crate::error::{LatticeError, Result};
 use crate::harness::ToolLattice;
@@ -36,18 +37,22 @@ use crate::types::{
     Confidentiality, ContextBudget, Integrity, JsonValue, SecurityLabel, WorldState,
 };
 
-pub const SERVER_VERSION: &str = "0.0.6";
+pub const SERVER_VERSION: &str = "0.0.7";
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 pub type ToolDispatchFn = Arc<dyn Fn(&ToolCallRequest) -> Result<JsonValue> + Send + Sync>;
+pub type ResyncFn =
+    Arc<dyn Fn(&mut ToolLattice, &mut SkillCatalog, &mut AuditLog) -> Result<JsonValue> + Send + Sync>;
 
 /// Shared mutable state owned by the `tool-lattice serve` router daemon.
 pub struct RouterState {
     pub lattice: ToolLattice,
     pub skills: SkillCatalog,
     pub world: WorldState,
+    pub audit: AuditLog,
     pub dispatcher: ToolDispatchFn,
+    pub resync_hook: Option<ResyncFn>,
     pub requests_served: u64,
     pub quarantined_rejections: u64,
     pub session_counter: u64,
@@ -66,7 +71,9 @@ impl RouterState {
             lattice,
             skills,
             world,
+            audit: AuditLog::new(),
             dispatcher: default_dispatcher,
+            resync_hook: None,
             requests_served: 0,
             quarantined_rejections: 0,
             session_counter: 0,
@@ -75,6 +82,16 @@ impl RouterState {
 
     pub fn with_dispatcher(mut self, dispatcher: ToolDispatchFn) -> Self {
         self.dispatcher = dispatcher;
+        self
+    }
+
+    pub fn with_audit(mut self, audit: AuditLog) -> Self {
+        self.audit = audit;
+        self
+    }
+
+    pub fn with_resync_hook(mut self, hook: ResyncFn) -> Self {
+        self.resync_hook = Some(hook);
         self
     }
 }
@@ -381,6 +398,14 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<RouterState>>) {
                 write_http_response(&mut stream, 400, "Bad Request", &[], &err);
             }
         },
+        ("GET", "/v1/audit") => {
+            let body = guard.audit.summary_json().to_canonical_json();
+            write_http_response(&mut stream, 200, "OK", &[], &body);
+        }
+        ("POST", "/v1/federation/resync") => {
+            let (status, reason, body) = handle_rest_federation_resync(&mut guard);
+            write_http_response(&mut stream, status, reason, &[], &body);
+        }
         _ => {
             let err = json_error(&format!("unknown route {} {}", req.method, req.path));
             write_http_response(&mut stream, 404, "Not Found", &[], &err);
@@ -420,7 +445,43 @@ fn build_health_json(state: &RouterState) -> JsonValue {
         "requests_served".into(),
         JsonValue::Int(state.requests_served as i64),
     );
+    m.insert(
+        "audit_entries".into(),
+        JsonValue::Int(state.audit.len() as i64),
+    );
+    m.insert(
+        "audit_chain_valid".into(),
+        JsonValue::Bool(state.audit.verify_chain().is_ok()),
+    );
+    m.insert(
+        "audit_head_hash".into(),
+        JsonValue::Str(state.audit.head_hash().to_string()),
+    );
     JsonValue::Object(m)
+}
+
+fn handle_rest_federation_resync(state: &mut RouterState) -> (u16, &'static str, String) {
+    if let Some(hook) = state.resync_hook.clone() {
+        let RouterState {
+            lattice,
+            skills,
+            audit,
+            ..
+        } = state;
+        match hook(lattice, skills, audit) {
+            Ok(val) => (200, "OK", val.to_canonical_json()),
+            Err(e) => (500, "Internal Server Error", json_error(&e.to_string())),
+        }
+    } else {
+        let rep = state.skills.sync_into_lattice(&mut state.lattice);
+        let mut m = BTreeMap::new();
+        m.insert("skills_approved".into(), JsonValue::Int(rep.approved.len() as i64));
+        m.insert(
+            "skills_quarantined".into(),
+            JsonValue::Int((rep.quarantined_poisoned.len() + rep.quarantined_drift.len()) as i64),
+        );
+        (200, "OK", JsonValue::Object(m).to_canonical_json())
+    }
 }
 
 fn handle_rest_register_tool(state: &mut RouterState, body: &str) -> (u16, &'static str, String) {
@@ -446,6 +507,11 @@ fn handle_rest_register_tool(state: &mut RouterState, body: &str) -> (u16, &'sta
     let id = desc.id.clone();
     match state.lattice.register_tool(desc) {
         Ok(hash) => {
+            state.audit.record(AuditEventKind::ToolRegistered {
+                tool_id: id.clone(),
+                content_hash: hash.clone(),
+                source: server_alias.to_string(),
+            });
             let mut res = BTreeMap::new();
             res.insert("status".into(), JsonValue::Str("registered".into()));
             res.insert("tool_id".into(), JsonValue::Str(id));
@@ -454,6 +520,10 @@ fn handle_rest_register_tool(state: &mut RouterState, body: &str) -> (u16, &'sta
         }
         Err(LatticeError::PoisoningDetected { id, findings }) => {
             state.quarantined_rejections += 1;
+            state.audit.record(AuditEventKind::ToolQuarantined {
+                tool_id: id.clone(),
+                findings: findings.clone(),
+            });
             let mut res = BTreeMap::new();
             res.insert("status".into(), JsonValue::Str("quarantined".into()));
             res.insert("tool_id".into(), JsonValue::Str(id));
@@ -574,6 +644,14 @@ fn execute_plan_from_obj(
         .as_ref()
         .map(|s| s.commitment.prefix_hash == plan.projected_prompt.prefix_hash)
         .unwrap_or(true);
+    state.audit.record(AuditEventKind::TurnPlanned {
+        turn_id: plan.turn_id,
+        ready_count: plan.ready_frontier.ready_tool_ids.len(),
+        locked_count: plan.ready_frontier.locked_goal_ids.len(),
+        compact_tokens: plan.working_set.metrics.total_compact_tokens,
+        verbose_tokens: plan.working_set.metrics.total_verbose_tokens,
+        kv_cache_hit: kv_hit,
+    });
     out.insert(
         "kv_cache_hit_pct".into(),
         JsonValue::Float(if kv_hit { 100.0 } else { 0.0 }),
@@ -591,12 +669,30 @@ fn handle_rest_call(state: &mut RouterState, body: &str) -> (u16, &'static str, 
     };
     match execute_call_from_obj(state, obj) {
         Ok(val) => (200, "OK", val.to_canonical_json()),
-        Err(
-            e @ (LatticeError::PolicyDenied { .. }
-            | LatticeError::InformationFlowViolation { .. }
-            | LatticeError::PoisoningDetected { .. }
-            | LatticeError::RugPullDetected { .. }),
-        ) => {
+        Err(LatticeError::PolicyDenied {
+            tool_id,
+            rule,
+            reason,
+        }) => {
+            state.quarantined_rejections += 1;
+            state.audit.record(AuditEventKind::PolicyBlocked {
+                tool_id: tool_id.clone(),
+                rule: rule.clone(),
+                reason: reason.clone(),
+            });
+            let msg = format!("policy '{rule}' denied '{tool_id}': {reason}");
+            (403, "Forbidden", json_error(&msg))
+        }
+        Err(LatticeError::InformationFlowViolation { tool_id, detail }) => {
+            state.quarantined_rejections += 1;
+            state.audit.record(AuditEventKind::IfcBlocked {
+                tool_id: tool_id.clone(),
+                detail: detail.clone(),
+            });
+            let msg = format!("IFC security policy blocked '{tool_id}': {detail}");
+            (403, "Forbidden", json_error(&msg))
+        }
+        Err(e @ (LatticeError::PoisoningDetected { .. } | LatticeError::RugPullDetected { .. })) => {
             state.quarantined_rejections += 1;
             (403, "Forbidden", json_error(&e.to_string()))
         }
@@ -631,6 +727,12 @@ fn execute_call_from_obj(
             .world
             .predicates
             .insert(hydrated.loaded_predicate.clone());
+        state.audit.record(AuditEventKind::SkillHydrated {
+            slug: hydrated.slug.clone(),
+            section: hydrated.section.clone(),
+            hydrated_tokens: hydrated.hydrated_tokens,
+            full_tokens: hydrated.full_tokens,
+        });
         return Ok(hydrated.to_json_value());
     }
 
@@ -658,6 +760,10 @@ fn execute_call_from_obj(
             message: "no execution outcome returned".into(),
         })?;
     let val = first.result?;
+    state.audit.record(AuditEventKind::ToolExecuted {
+        tool_id: first.tool_id.clone(),
+        success: true,
+    });
 
     let mut out = BTreeMap::new();
     out.insert("tool_id".into(), JsonValue::Str(first.tool_id));
@@ -1070,7 +1176,7 @@ mod tests {
         let health = http_request("GET", &format!("{}/health", server.base_url()), &[], None, 5)
             .expect("GET /health");
         assert_eq!(health.status_code, 200);
-        assert!(health.body.contains("\"version\":\"0.0.6\""));
+        assert!(health.body.contains("\"version\":\"0.0.7\""));
 
         // 2. Live MCP Streamable HTTP (`McpStreamableHttpClient` -> `POST /mcp`)
         let mut mcp = McpStreamableHttpClient::new("router", &server.mcp_url());

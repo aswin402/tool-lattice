@@ -358,3 +358,27 @@ Compiled all 17 zero-dependency core modules cleanly with `-D warnings`:
 * **Task B (`MiniScope` Read-Only `vault-auditor` Sub-Harness + Cross-Agent IFC Conservation):**
   - Child catalog pruned to **`1 / 503` tools (`99.8%`)**; 1.2B SLM called `vault.read_scoped_secret` in **`105` prompt tokens** (`2,202 ms`); parent Slack exfiltration of the returned `$child_vault_auditor_*` handle was **structurally blocked (`Confidentiality::Secret`)**.
 * **WASM32/WASI P2 Build (`just build-wasm`, 19 Core Modules):** `wasm32-unknown-unknown = 87 KB`, `wasm32-wasip2 = 312 KB` (`0` warnings); **`55 / 55` tests passing**.
+
+---
+
+## Round 12 — Declarative Multi-Backend Federation (`tool-lattice.json`), Live Edge WASM (Node.js & Bun) & Hash-Chained JSONL Audit Trail (`v0.0.7`)
+
+### Engineering Discovery Uncovered in Round 12
+1. **Discovery #21 (Dead-Code Illusion vs. Real Exported WASM Size Optimization):** In `v0.0.5`–`v0.0.6`, `tool_lattice.wasm` compiled as `87 KB` because `cdylib` exported zero `#[no_mangle]` WASM symbols, allowing LLVM to dead-code-eliminate the library body. Exporting the complete live `tl_wasm_*` Edge ABI (`MCP-Guard`, `ETDI SHA-256`, `256-D SemanticConceptEmbedder`, `BM25+`, `Horn Logic`, `Goldilocks`, `SkillCatalog`, `OnlineToolAligner`, `AuditLog`) initially produced a `1,047.0 KB` binary under `-C opt-level=3 -C lto=thin`. Switching to `-C opt-level=z -C lto=fat -C codegen-units=1 -C strip=symbols` compressed the **real live executable** `.wasm` **2.90× down to `360.6 KB`** (`wasm32-wasip2 = 410 KB`) and simultaneously **halved live Node.js 256-D paraphrase planning latency (`8.073 ms → 3.971 ms`; `2.573 ms` on Bun)** due to tighter instruction-cache footprint!
+
+### Real-World Test O — Declarative Multi-Backend Federation & Hash-Chained Disk Audit (`just eval-federation`)
+* **Bootstrap (`tool-lattice.json` → `ToolLatticeServer`):** Connected live OS `mcp_stdio:ws` + loopback `mcp_http:remote_mcp` (SSE) + loopback `utcp:direct_utcp` (`/.well-known/utcp`) + `SKILL.md` directory + frozen `.env` policy + disk `audit.jsonl` in **`4.28 ms`** (`5` clean tools registered, **`1` poisoned upstream tool quarantined** at startup).
+* **Live Cross-Protocol Proxy Verification:** `MCP-stdio = true` (real file read from disk), `MCP-HTTP-SSE = true`, `UTCP-Direct = true`, `MCP-Gateway -> UTCP = true` (`lattice.call` over `/mcp`).
+* **Zero-Trust & Live Hot-Resync Rug-Pull Sweep:** `.env` probe returned HTTP **`403 Forbidden`**; calling `POST /v1/federation/resync` caught **`1/1` live stealth rug pull** on the MCP `stdio` server, immediately revoked its backend route, hid it from `/v1/plan`, blocked `/v1/call`, and wrote a cryptographically verified **`20`-entry SHA-256 hash-chained `audit.jsonl`** file to disk (`AuditLog::verify_jsonl() = PASS`).
+
+### Real-World Test P — Live 1.2B SLM Cross-Protocol Federated Agent (`just eval-live-v007`)
+* Model: `mivi-lfm25-instruct-exact-bench:latest` (1.2B Q4_K_M) through ONE federated `tool-lattice serve` gateway loaded with **200 tools**:
+  - **Turn 1 (`132` prompt tokens, `3,652 ms`):** Autonomous `fs.read_file` proxied over **real OS MCP `stdio` pipes** (`src/deploy_note.txt` → `TARGET_CITY=Tokyo`).
+  - **Turn 2 (`320` prompt tokens, `2,753 ms`):** Autonomous `utcp_weather.get_forecast` executed via **proxy-free UTCP Direct HTTP** (`"transport":"utcp-direct"`).
+  - **Summary:** `cross_protocol_steps = 2/2`, `dotenv_blocked = true`, `audit_chain_valid = true (12 entries)`, **`452` total tokens**, **`6,405 ms` total**, **`PASS`**.
+
+### Real-World Test Q — Live Zero-Dependency Edge WASM Host Verification (`just eval-wasm`)
+* Compiled all **20** core modules + `wasm_api.rs` (`-D warnings`) into **`360.6 KB` (`wasm32-unknown-unknown`)** and **`410 KB` (`wasm32-wasip2`)** and executed `examples/wasm_edge_demo.mjs` LIVE via pure `WebAssembly.instantiate` (zero `wasm-bindgen`, zero npm deps):
+  - **Node.js:** `MCP-Guard` quarantine `BLOCKED`, 256-D zero-overlap paraphrase (`"umbrella in Paris"` → `weather.forecast`) in **`3.971 ms`** (`28` tok, `KV=true`), Playbook-First Horn Gate (`L2` section hydrate `29` tok → unlocks `db.migrate_prod`), `8`-entry SHA-256 audit chain verified, and `2,851`-byte cross-instance learned-state persistence verified (`PASS`).
+  - **Bun:** Identical 5-stage verification passed with **`2.573 ms`** live 256-D paraphrase planning (`PASS`).
+* **Automated Test Suite:** **`57 / 57` passing tests**, `0` Clippy warnings across all 14 `just ci` stages.

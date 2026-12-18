@@ -1,6 +1,7 @@
 use std::env;
 use std::path::Path;
 
+use tool_lattice::audit::AuditLog;
 use tool_lattice::bench::{
     build_benchmark_scenarios, build_realistic_catalog, run_ablation_suite, run_scale_benchmark,
     run_security_and_scheduler_benchmark,
@@ -9,6 +10,7 @@ use tool_lattice::embedder_eval::{
     run_embedder_comparison_benchmark, run_live_paraphrase_slm_eval,
 };
 use tool_lattice::embedders::SemanticConceptEmbedder;
+use tool_lattice::federation::{bootstrap_router_from_config, FederationConfig};
 use tool_lattice::harness::ToolLattice;
 use tool_lattice::live_eval::{
     run_live_model_eval, run_live_model_eval_regimes, run_real_workspace_eval, LiveRegime,
@@ -24,6 +26,7 @@ use tool_lattice::types::{ContextBudget, WorldState};
 use tool_lattice::v006_eval::{
     run_delegation_benchmark, run_live_v006_slm_eval, run_server_benchmark, run_skills_benchmark,
 };
+use tool_lattice::v007_eval::{run_federation_benchmark, run_live_v007_slm_eval};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -181,6 +184,30 @@ fn main() {
                 }
             }
         }
+        "eval-federation" => {
+            if let Err(e) = run_federation_benchmark() {
+                eprintln!("eval-federation error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-live-v007" => {
+            let model = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("mivi-lfm25-instruct-exact-bench:latest");
+            let host = args.get(3).map(String::as_str).unwrap_or("127.0.0.1:11434");
+            match run_live_v007_slm_eval(model, host) {
+                Ok(true) => {}
+                Ok(false) => {
+                    eprintln!("eval-live-v007 did not pass all live checks");
+                    std::process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("eval-live-v007 error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "serve" => {
             run_serve_cli(&args[2..]);
         }
@@ -193,7 +220,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | serve [--bind HOST:PORT] [--workspace DIR] [--skills-dir DIR] [--catalog N] | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | eval-online | eval-codemode | eval-codemode-live [MODEL] [HOST] | eval-embedders [HOST] [MODEL] | eval-live-paraphrase [MODEL] [HOST] | eval-delegation | eval-skills | eval-server | eval-live-v006 [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
+                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | serve [--config tool-lattice.json] [--bind HOST:PORT] [--workspace DIR] [--skills-dir DIR] [--audit-log FILE] [--catalog N] | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | eval-online | eval-codemode | eval-codemode-live [MODEL] [HOST] | eval-embedders [HOST] [MODEL] | eval-live-paraphrase [MODEL] [HOST] | eval-delegation | eval-skills | eval-server | eval-live-v006 [MODEL] [HOST] | eval-federation | eval-live-v007 [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
             );
         }
     }
@@ -445,16 +472,24 @@ fn print_protocol_benchmark() {
 }
 
 fn run_serve_cli(cli_args: &[String]) {
+    let mut config_file: Option<String> = None;
     let mut bind = "127.0.0.1:8787".to_string();
+    let mut bind_override = false;
     let mut workspace = ".".to_string();
     let mut skills_dir: Option<String> = None;
+    let mut audit_log: Option<String> = None;
     let mut catalog_size = 60usize;
 
     let mut i = 0usize;
     while i < cli_args.len() {
         match cli_args[i].as_str() {
+            "--config" if i + 1 < cli_args.len() => {
+                config_file = Some(cli_args[i + 1].clone());
+                i += 2;
+            }
             "--bind" if i + 1 < cli_args.len() => {
                 bind = cli_args[i + 1].clone();
+                bind_override = true;
                 i += 2;
             }
             "--workspace" if i + 1 < cli_args.len() => {
@@ -465,6 +500,10 @@ fn run_serve_cli(cli_args: &[String]) {
                 skills_dir = Some(cli_args[i + 1].clone());
                 i += 2;
             }
+            "--audit-log" if i + 1 < cli_args.len() => {
+                audit_log = Some(cli_args[i + 1].clone());
+                i += 2;
+            }
             "--catalog" if i + 1 < cli_args.len() => {
                 if let Ok(n) = cli_args[i + 1].parse::<usize>() {
                     catalog_size = n;
@@ -473,6 +512,41 @@ fn run_serve_cli(cli_args: &[String]) {
             }
             _ => i += 1,
         }
+    }
+
+    if let Some(cfg_path) = config_file {
+        let mut cfg = match FederationConfig::from_file(Path::new(&cfg_path)) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("config error: {e}");
+                std::process::exit(1);
+            }
+        };
+        if bind_override {
+            cfg.bind = bind;
+        }
+        if let Some(al) = audit_log {
+            cfg.audit_log = Some(al);
+        }
+        let (state, summary) = match bootstrap_router_from_config(&cfg) {
+            Ok(res) => res,
+            Err(e) => {
+                eprintln!("federation bootstrap error: {e}");
+                std::process::exit(1);
+            }
+        };
+        println!(
+            "Federated bootstrap: backends={:?} | registered={} | poisoned_quarantined={} | skills={}",
+            summary.backends_synced,
+            summary.registered,
+            summary.poisoned,
+            summary.skills_approved
+        );
+        if let Err(e) = serve_forever(&cfg.bind, state) {
+            eprintln!("serve error: {e}");
+            std::process::exit(1);
+        }
+        return;
     }
 
     let mut lattice = ToolLattice::new(&workspace)
@@ -497,7 +571,10 @@ fn run_serve_cli(cli_args: &[String]) {
     }
     lattice.rebuild_index();
 
-    let state = RouterState::new(lattice, skills, WorldState::new());
+    let mut state = RouterState::new(lattice, skills, WorldState::new());
+    if let Some(al) = audit_log {
+        state = state.with_audit(AuditLog::new().with_file_sink(al));
+    }
     if let Err(e) = serve_forever(&bind, state) {
         eprintln!("serve error: {e}");
         std::process::exit(1);

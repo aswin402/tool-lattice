@@ -185,3 +185,13 @@ Each verified `SKILL.md` playbook $m$ compiles to a zero-overhead L0 virtual too
 1. **Playbook Prerequisite Dominance:** If $t_m \in \text{Prereqs}(g)$ for any feasible high-utility goal $g$ ($u(g) \ge 0.45 u_{\max}$) whose atomic bundle fits within $k_{\max}$, $t_m$ is suppressed as a standalone primary so $[t_m, g]$ leads and `ReadyFrontier` exposes $t_m$ while tracking $g$ in `locked_goal_ids`.
 2. **Loaded-Skill Idempotence:** Once $\text{skill}{:}\text{slug}(m){:}\text{loaded} \in W_k$, both $u(t_m)$ and clause relevance $r_c(t_m)$ are damped by $0.15\times$ so the hydrated playbook retires cleanly in favor of the unlocked execution tool.
 3. **Idle-Turn Skill Precision Guard:** On non-empty turns ($|S| \ge 1$), tangential non-prerequisite skills require direct relevance $r(q, t_m) \ge 0.52$, guaranteeing $0$ skill tokens on unrelated turns.
+
+---
+
+## 11. Tamper-Evident SHA-256 Hash-Chained Audit Log (`src/audit.rs`, v0.0.7)
+
+Every security and telemetry record $e_k$ ($k \ge 1$) is serialized in canonical sorted-key JSON and bound to the full history via FIPS 180-4 SHA-256:
+
+$$h_0 = 0^{64}, \qquad h_k = \text{SHA-256}\!\left(k \,\|\, \text{"|"} \,\|\, h_{k-1} \,\|\, \text{"|"} \,\|\, \text{canon\_json}(e_k)\right)$$
+
+Because each $h_k$ commits to the sequence number, prior head $h_{k-1}$, and canonical event payload, any post-hoc edit, silent deletion, or reordering of any JSONL line breaks the invariant $h_k = \text{recompute}(e_k)$ in $O(N)$ verification time (`AuditLog::verify_chain()`).

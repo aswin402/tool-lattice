@@ -24,7 +24,7 @@ pub struct TlEngine {
     inner: ToolLattice,
 }
 
-static VERSION_CSTR: &[u8] = b"0.0.6\0";
+static VERSION_CSTR: &[u8] = b"0.0.7\0";
 
 /// Returns a static NUL-terminated crate version string (do NOT free).
 #[no_mangle]

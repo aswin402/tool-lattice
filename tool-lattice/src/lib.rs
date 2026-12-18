@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod codemode;
 pub mod compiler;
 pub mod crypto;
@@ -18,10 +19,15 @@ pub mod skills;
 pub mod types;
 pub mod wire;
 
+#[cfg(target_arch = "wasm32")]
+pub mod wasm_api;
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bench;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod embedder_eval;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod federation;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 #[cfg(not(target_arch = "wasm32"))]
@@ -40,3 +46,5 @@ pub mod server;
 pub mod utcp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod v006_eval;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod v007_eval;

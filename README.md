@@ -34,11 +34,11 @@
     <a href="tool-lattice/docs/ARCHITECTURE.md"><strong>Explore the docs &raquo;</strong></a>
     <br />
     <br />
-    <a href="#benchmarks-v006">View Benchmarks</a>
+    <a href="#benchmarks-v007">View Benchmarks</a>
     &middot;
     <a href="RESEARCH.md">Research Survey (10+ Agents &amp; 39 Papers)</a>
     &middot;
-    <a href="CHANGELOG.md">Changelog (v0.0.6)</a>
+    <a href="CHANGELOG.md">Changelog (v0.0.7)</a>
     &middot;
     <a href="https://github.com/aswin402/tool-lattice/issues/new?labels=bug">Report Bug</a>
     &middot;
@@ -54,7 +54,7 @@
       <a href="#about-the-project">About The Project</a>
       <ul>
         <li><a href="#6-layer-architecture">6-Layer Architecture</a></li>
-        <li><a href="#benchmarks-v006">Benchmarks (v0.0.6 — Multi-Agent Delegation, Progressive SKILL.md, Live Daemon &amp; 1.2B SLM)</a></li>
+        <li><a href="#benchmarks-v007">Benchmarks (v0.0.7 — Declarative Federation, Live Node/Bun WASM, Hash-Chained Audit &amp; 1.2B SLM)</a></li>
         <li><a href="#key-scientific-discoveries">Key Scientific Discoveries</a></li>
         <li><a href="#built-with">Built With</a></li>
       </ul>
@@ -107,17 +107,32 @@ flowchart TB
     L1["Layer 1 — Zero-Trust Registry, Progressive SKILL.md & Protocol Adapters<br/>MCP (stdio + Streamable HTTP SSE) · UTCP Direct · L0->L1->L2 SKILL.md · 3-Stage MCP-Guard · ETDI SHA-256 Pinning"]
     L2["Layer 2 — Confidence-Scaled Hybrid Index, Pluggable Embedders & Online Graph<br/>Adaptive BM25+ · Subword (128-D) / Concept (256-D) / Ollama Neural · OnlineToolAligner (OOV-IDF) · Persistent Markov + Circuit Breaker"]
     L3["Layer 3 — Formal Logic, Playbook Gating & Goldilocks Optimizer<br/>WorldState Precondition Lattice · Lazy Horn Backward Chaining · Clause Facility Location · Ready-Frontier F*(S*,W) · Loaded-Skill Idempotence"]
-    L4["Layer 4 — Compact Compiler, Two-Plane KV-Cache Wire & Router Daemon<br/>TSCG Frontier Grammar (~60% smaller) · Polyglot Call Parser · Plane-0 WireCommitment (100% KV-Hit) · `tool-lattice serve` MCP+REST Gateway"]
-    L5["Layer 5 — Canonicalizer, MiniScope Delegation & Security Kernel<br/>Bare-Name Resolve · Singleton Unwrap · Parent->Child Scope Meet (P ⊓ R) · Cross-Agent IFC Taint + $child_ Handle · Monotonic Policy"]
-    L6["Layer 6 — Sandboxed Code-Mode VM, Concurrency, C-ABI FFI & WASM32<br/>IFC-Tracked `lattice.exec` VM · RwLock Parallel Scheduler · `libtool_lattice.so` C-ABI · `87 KB` WASM32 / `312 KB` WASI P2 (19 Core Modules)"]
+    L4["Layer 4 — Compact Compiler, Two-Plane KV-Cache Wire & Federated Router Daemon<br/>TSCG Grammar · Polyglot Call Parser · Plane-0 WireCommitment (100% KV-Hit) · `tool-lattice serve --config tool-lattice.json` (MCP+REST+Hot-Resync)"]
+    L5["Layer 5 — Canonicalizer, MiniScope Delegation, Security Kernel & Hash-Chained Audit<br/>Parent->Child Scope Meet (P ⊓ R) · Cross-Agent IFC Taint + $child_ Handles · Monotonic Policy · SHA-256 Chained JSONL `AuditLog`"]
+    L6["Layer 6 — Sandboxed Code-Mode VM, Concurrency, C-ABI FFI & Live Edge WASM32<br/>IFC-Tracked `lattice.exec` VM · RwLock Scheduler · `libtool_lattice.so` C-ABI · Live Executable `360.6 KB` WASM32 (Node/Bun/Workers)"]
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
     L6 -.->|"Outcomes & WorldState Effects"| L2
 ```
 
-### Benchmarks (v0.0.6)
+### Benchmarks (v0.0.7)
 
-#### 0. Multi-Agent `MiniScope` Delegation, Progressive `SKILL.md` Disclosure & Live `tool-lattice serve` Daemon (`v0.0.6`)
+#### 0. Declarative Multi-Backend Federation, Live Edge WASM (Node.js & Bun) & Hash-Chained Audit (`v0.0.7`)
+
+* **Live 1.2B SLM Cross-Protocol Federated Agent (`just eval-live-v007`, 200 tools, ONE `tool-lattice serve --config tool-lattice.json` gateway):**
+  - Turn 1 (**`132` prompt tokens**, `3.65 s`): called `fs.read_file` transparently proxied over **real OS MCP `stdio` pipes** (`src/deploy_note.txt` → `TARGET_CITY=Tokyo`).
+  - Turn 2 (**`320` prompt tokens**, `2.75 s`): called `utcp_weather.get_forecast` executed via **proxy-free UTCP Direct HTTP** (`"transport":"utcp-direct"`).
+  - **Total:** **`452` tokens (`6.41 s`)**, `.env` probe blocked (`403 Forbidden`), and **12-entry SHA-256 hash-chained `live_slm_audit.jsonl`** verified on disk (`PASS`).
+* **Declarative Multi-Backend Federation & Hot-Resync Rug-Pull Sweep (`just eval-federation`):**
+  - Bootstrapped live **MCP `stdio`**, **MCP `2025-03-26` Streamable HTTP SSE**, **Proxy-Free UTCP**, and **`SKILL.md`** from `tool-lattice.json` in **`4.28 ms`**; quarantined poisoned upstream tool at startup; proxied live calls across all 3 protocols; enforced config-driven `.env` `403`; caught a **live mid-session stealth rug pull** on `POST /v1/federation/resync` (immediately revoking route & hiding from `/v1/plan`); and verified **`20`-entry disk `audit.jsonl`** SHA-256 chain.
+* **Live Executable Edge WASM (`just eval-wasm` — `360.6 KB` `wasm32-unknown-unknown` / `410 KB` `wasm32-wasip2`, zero `wasm-bindgen`, zero npm deps):**
+
+| Host Runtime (`pure WebAssembly.instantiate`) | Live WASM Size | 256-D Paraphrase Plan (`"umbrella in Paris"`) | Verified In-WASM Capabilities |
+| :--- | :---: | :---: | :--- |
+| **Node.js** (`node examples/wasm_edge_demo.mjs`) | **360.6 KB** | **3.971 ms** (`28` tok, `KV=true`) | `MCP-Guard` quarantine · Playbook-First Horn Gate (`L2` hydrate) · `8`-entry SHA-256 Audit Chain · `2,851`-byte cross-instance state persistence |
+| **Bun** (`bun examples/wasm_edge_demo.mjs`) | **360.6 KB** | **2.573 ms** (`28` tok, `KV=true`) | Identical 5-stage zero-dependency verification (`PASS`) |
+
+#### 0b. Multi-Agent `MiniScope` Delegation, Progressive `SKILL.md` Disclosure & Live `tool-lattice serve` Daemon (`v0.0.6`)
 
 * **Live 1.2B SLM End-to-End over Live `tool-lattice serve` (`just eval-live-v006`, 500 tools + 60 `SKILL.md` playbooks = 563 entries / ~236K DumpAll tokens):**
 
@@ -177,7 +192,7 @@ Measured live over pure-Rust HTTP/1.1 against a real local **1.2B Q4_K_M SLM** (
   - **Live 1.2B SLM single-turn Code-Mode:** completed the 2-step stateful order refund (`orders.get_order -> orders.refund_order`) in **1 LLM round-trip** (`258` prompt tok vs. `531` multi-turn = **51.4% fewer tokens**, **`0.06 ms`** sandbox execution, `43.3%` intermediate payload stripped).
 * **Python 3 `ctypes` C-ABI & Cross-Session State Persistence (`just eval-ffi`):** Calls compiled `libtool_lattice.so` directly from Python in **`0.152–0.198 ms`** (live `MCP-Guard` quarantine + online-aligned SLM-4K `plan_turn` at `100.0%` KV-cache + full `tl_export_state_json` → fresh engine → `tl_import_state_json` instant zero-retrain recall in `1,966` bytes).
 * **Pluggable Embedder Head-to-Head (`just eval-embedders`, 500 tools):** `SemanticConceptEmbedder` (256-D) lifted 10-scenario zero-overlap paraphrase F1 from `74.2% → 93.3%` (**+19.2 pp**, `0.0%` traps, `880 µs` P50) while `OllamaNeuralEmbedder` supports any local `/api/embed` model with `RwLock` caching & dynamic dimensions.
-* **Real WASM32 & WASI Preview 2 Builds (`just build-wasm`):** All 19 zero-dependency core modules (including `delegation.rs` and `skills.rs`) cross-compile cleanly with `-D warnings` into **`87 KB` `wasm32-unknown-unknown`** and **`312 KB` `wasm32-wasip2`** artifacts.
+* **Real Live Executable WASM32 & WASI Preview 2 Builds (`just eval-wasm`):** All 20 zero-dependency core modules + live `tl_wasm_*` Edge ABI compile cleanly with `-D warnings` (`-C opt-level=z -C lto=fat -C strip=symbols`) into **`360.6 KB` `wasm32-unknown-unknown`** and **`410 KB` `wasm32-wasip2`** artifacts, verified live in both Node.js (`3.97 ms`) and Bun (`2.57 ms`).
 
 #### 4. Offline 7-Variant Progressive Ablation (`just bench`)
 
@@ -199,7 +214,7 @@ Reproducible via `just bench` on a **500-tool enterprise + coding catalog** acro
 
 ### Key Scientific Discoveries
 
-Documented chronologically across Rounds 1 → 11 in [`tool-lattice/docs/EXPERIMENT_LOG.md`](tool-lattice/docs/EXPERIMENT_LOG.md):
+Documented chronologically across Rounds 1 → 12 in [`tool-lattice/docs/EXPERIMENT_LOG.md`](tool-lattice/docs/EXPERIMENT_LOG.md):
 
 1. **Jevons Paradox of Schema Compression:** Compressing schemas ~60% initially *dropped* precision (`62.0% → 52.2%`) by making tail tools look cheap—fixed by decoupling a schema-invariant cognitive branching penalty (`lambda_cardinality`).
 2. **Multi-Tool Bundle Inflation:** Summing utility across prerequisite bundles caused irrelevant 4-tool chains to hijack simple queries—fixed by scoring prerequisites strictly as enabling overhead + Leskovec Step-1 anchoring.
@@ -216,6 +231,7 @@ Documented chronologically across Rounds 1 → 11 in [`tool-lattice/docs/EXPERIM
 13. **Playbook Prerequisite Dominance & Loaded-Skill Idempotence:** When a `SKILL.md` virtual tool is a Horn-clause prerequisite (`skill:<slug>:loaded`) of a high-stakes execution tool (`db.migrate_prod`), suppressing the standalone playbook on Turn 1 lets the atomic `[skill, goal]` bundle lock the goal until hydrated, while damping already-loaded skills (`0.15×`) cleanly pivots Turn 2 to the unlocked action tool and guarantees **0 idle skill tokens** on non-skill turns.
 14. **Explicit Bottom Sentinel (`none:none`) in `MiniScope` Capability Meet:** Clamping disjoint parent/child scopes ($P \sqcap R = \emptyset$) to an explicit bottom sentinel prevents empty scope sets from silently reverting to unconstrained wildcard authority.
 15. **Integrity-Gated Cross-Agent Learning & Taint Conservation:** Stamping child return artifacts behind `$child_<role>_<N>` IFC handles prevents Secret/Untrusted laundering across agent boundaries, while gating `OnlineToolAligner` merge-back on `Integrity >= Verified` prevents prompt-injected subagents from poisoning parent retrieval weights.
+16. **Dead-Code Illusion vs. Real Exported WASM Size Optimization:** Unexported `cdylib` stubs appeared `87 KB` via dead-code elimination, while exporting the full live engine (`MCP-Guard`, `256-D SemanticConcept`, `Horn Logic`, `Goldilocks`, `SkillCatalog`, `OnlineToolAligner`, `AuditLog`) initially reached `1,047 KB`; applying `-C opt-level=z -C lto=fat -C codegen-units=1 -C strip=symbols` compressed the real live executable `.wasm` **2.90× to `360.6 KB`** and halved Node.js plan latency (`8.07 ms → 3.97 ms`; `2.57 ms` on Bun).
 
 ### Built With
 
@@ -249,7 +265,7 @@ Documented chronologically across Rounds 1 → 11 in [`tool-lattice/docs/EXPERIM
    git clone https://github.com/aswin402/tool-lattice.git
    cd tool-lattice
    ```
-2. Run all 55 unit + OOD/stress + live MCP/UTCP + Code-Mode + Embedder + Delegation + SKILL.md + Live Daemon + C-ABI tests via Forge + Just:
+2. Run all 57 unit + OOD/stress + live MCP/UTCP + Code-Mode + Embedder + Delegation + SKILL.md + Live Daemon + Federation + Audit + C-ABI tests via Forge + Just:
    ```sh
    just test
    ```
@@ -277,7 +293,7 @@ All commands are exposed via [`justfile`](justfile) (powered by `forge`):
 # List all available recipes
 just
 
-# Full local CI gate (lint + 55 fast tests + offline benchmarks + MCP/UTCP + online + Code-Mode + embedders + delegation + skills + live daemon + Python FFI + WASM32/WASI P2)
+# Full local CI gate (lint + 57 fast tests + offline benchmarks + MCP/UTCP + online + Code-Mode + embedders + delegation + skills + live daemon + declarative federation + Python FFI + live Node.js WASM)
 just ci
 
 # Run the full 7-variant ablation, 60->2,500 scale stress, and 10-attack security suite
@@ -321,10 +337,16 @@ just eval-skills
 just eval-server
 just eval-live-v006
 
-# Run standalone MCP `2025-03-26` Streamable HTTP + REST router daemon (`POST /mcp`, `/v1/*`)
-just serve 127.0.0.1:8787 . 500
+# REAL-WORLD TEST O, P & Q: Declarative federation (`tool-lattice.json`), live 1.2B SLM cross-protocol agent & live Node.js WASM host
+just eval-federation
+just eval-live-v007
+just eval-wasm
 
-# Cross-compile all 19 core modules to `wasm32-unknown-unknown` (87 KB) & `wasm32-wasip2` (312 KB)
+# Run standalone MCP `2025-03-26` Streamable HTTP + REST router daemon (`--config tool-lattice.json` or inline flags)
+just serve 127.0.0.1:8787 . 500
+./tool-lattice/target/release/tool-lattice serve --config tool-lattice.json --audit-log audit.jsonl
+
+# Cross-compile all 20 core modules + WASM Edge ABI to `360.6 KB` `wasm32-unknown-unknown` & `410 KB` `wasm32-wasip2`
 just build-wasm
 
 # Run individual offline benchmark suites
@@ -419,7 +441,7 @@ This repository houses **both** the Rust implementation (`tool-lattice/`) and th
 
 | Path | Contents |
 | :--- | :--- |
-| [`CHANGELOG.md`](CHANGELOG.md) | Chronological release notes (`v0.0.1` → `v0.0.6`) & Round 1 → 11 scientific findings |
+| [`CHANGELOG.md`](CHANGELOG.md) | Chronological release notes (`v0.0.1` → `v0.0.7`) & Round 1 → 12 scientific findings |
 | [`justfile`](justfile) | Forge + Just task runner for lint, fast tests, offline benchmarks, and live SLM/OS evals |
 | [`RESEARCH.md`](RESEARCH.md) | Master comparative synthesis across **10+ AI agents, 27+ OSS projects, 39 papers, and 25 engineering blogs** |
 | [`notes/01_frontier_harnesses.md`](notes/01_frontier_harnesses.md) | Deep dive: Claude Code, OpenAI Codex (`codex-rs`), DeepSeek Harness (`dsh`) + V3.2 |
@@ -467,9 +489,13 @@ This repository houses **both** the Rust implementation (`tool-lattice/`) and th
   - [x] Role-scoped sub-harness delegation (`Parent → Child` exact capability meet $P \sqcap R$ with bottom sentinel `none:none`, `5/5` attacks blocked, `97.6%–99.8%` surface pruning, cross-agent `$child_` IFC taint conservation, and verified-only learning merge-back)
   - [x] Zero-trust progressive `SKILL.md` disclosure (`L0 → L1 → L2`, `99.95%` token reduction vs `DumpAll`, `0` idle skill tokens, `3/3` poisoned quarantined, `1/1` live disk tamper caught, Playbook-First Horn-clause gating)
   - [x] Standalone zero-dep `tool-lattice serve` gateway (`MCP 2025-03-26` Streamable HTTP exposing ONLY 4 KV-stable bridge meta-tools + REST control-plane API, `2.1 ms` P50, verified live end-to-end with 1.2B SLM in `eval-live-v006`)
-- [ ] **v0.0.7 — Live Federated Upstream MCP/UTCP Proxy in `tool-lattice serve`, Config-Driven Policy & TypeScript/WASM Package**
-  - [ ] Declarative `tool-lattice.json` federation manifest connecting live external MCP `stdio`/HTTP & UTCP backends straight into `tool-lattice serve`
-  - [ ] Browser/Edge JavaScript + TypeScript WASM bindings (`tool_lattice.wasm`) and OpenTelemetry / JSONL audit log exporter
+- [x] **v0.0.7 — Declarative Multi-Backend Federation, Live Edge WASM (Node/Bun) & Hash-Chained JSONL Audit Log**
+  - [x] Declarative `tool-lattice.json` federation connecting live external MCP `stdio`, MCP `2025-03-26` Streamable HTTP SSE, Proxy-Free UTCP, `SKILL.md` directories, and frozen monotonic policies inside `tool-lattice serve` (`4.28 ms` bootstrap, live `POST /v1/federation/resync` rug-pull revocation, verified live with 1.2B SLM spanning MCP `stdio` + UTCP Direct in `452` tokens)
+  - [x] Live executable zero-dep WebAssembly Edge ABI (`360.6 KB` `tool_lattice.wasm` + TypeScript `.d.ts`), verified live in Node.js (`3.97 ms`) and Bun (`2.57 ms`) via pure `WebAssembly.instantiate`
+  - [x] Cryptographic SHA-256 hash-chained JSONL `AuditLog` (`GET /v1/audit` + real-time disk `--audit-log` streaming + tamper verification)
+- [ ] **v0.0.8 — Speculative Prefetch Pipeline, Streaming SSE Turn Execution & Interactive Approval (`Ask`) Workflows**
+  - [ ] Speculative read-only tool prefetching driven by `ToolTransitionGraph::top_successors`
+  - [ ] Interactive `PolicyDecision::Ask` human-in-the-loop approval tokens over `tool-lattice serve` + live OpenTelemetry OTLP/JSON export
 
 See the [open issues](https://github.com/aswin402/tool-lattice/issues) for a full list of proposed features and known issues.
 
@@ -533,15 +559,15 @@ Project Link: [https://github.com/aswin402/tool-lattice](https://github.com/aswi
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 <!-- MARKDOWN LINKS & IMAGES -->
-[version-shield]: https://img.shields.io/badge/version-v0.0.6-blue.svg?style=for-the-badge
+[version-shield]: https://img.shields.io/badge/version-v0.0.7-blue.svg?style=for-the-badge
 [changelog-url]: https://github.com/aswin402/tool-lattice/blob/main/CHANGELOG.md
 [rust-shield]: https://img.shields.io/badge/Rust-2021-orange.svg?style=for-the-badge&logo=rust&logoColor=white
 [rust-url]: https://www.rust-lang.org/
 [zerodeps-shield]: https://img.shields.io/badge/Dependencies-0%20External%20Crates-brightgreen.svg?style=for-the-badge
-[wasm-shield]: https://img.shields.io/badge/WASM32-87_KB-654FF0.svg?style=for-the-badge&logo=webassembly&logoColor=white
+[wasm-shield]: https://img.shields.io/badge/WASM32-360_KB_Live-654FF0.svg?style=for-the-badge&logo=webassembly&logoColor=white
 [cargo-url]: https://github.com/aswin402/tool-lattice/blob/main/tool-lattice/Cargo.toml
 [justfile-url]: https://github.com/aswin402/tool-lattice/blob/main/justfile
-[tests-shield]: https://img.shields.io/badge/Tests-55%2F55%20Passing-success.svg?style=for-the-badge
+[tests-shield]: https://img.shields.io/badge/Tests-57%2F57%20Passing-success.svg?style=for-the-badge
 [tests-url]: https://github.com/aswin402/tool-lattice/tree/main/tool-lattice/tests
 [contributors-shield]: https://img.shields.io/github/contributors/aswin402/tool-lattice.svg?style=for-the-badge
 [contributors-url]: https://github.com/aswin402/tool-lattice/graphs/contributors
