@@ -1,3 +1,4 @@
+pub mod approval;
 pub mod audit;
 pub mod codemode;
 pub mod compiler;
@@ -12,10 +13,12 @@ pub mod index;
 pub mod json_parse;
 pub mod logic;
 pub mod online_learning;
+pub mod prefetch;
 pub mod registry;
 pub mod scheduler;
 pub mod security;
 pub mod skills;
+pub mod telemetry;
 pub mod types;
 pub mod wire;
 
@@ -48,3 +51,5 @@ pub mod utcp;
 pub mod v006_eval;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod v007_eval;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod v008_eval;

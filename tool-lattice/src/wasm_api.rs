@@ -26,7 +26,7 @@ use crate::types::{
     WorldState,
 };
 
-const WASM_VERSION: &str = "0.0.7";
+const WASM_VERSION: &str = "0.0.8";
 
 struct WasmEngine {
     lattice: ToolLattice,

@@ -39,6 +39,10 @@
     "eval-live-v006": "just eval-live-v006",
     "eval-federation": "just eval-federation",
     "eval-live-v007": "just eval-live-v007",
+    "eval-approvals": "just eval-approvals",
+    "eval-prefetch": "just eval-prefetch",
+    "eval-telemetry": "just eval-telemetry",
+    "eval-live-v008": "just eval-live-v008",
     "eval-wasm": "just eval-wasm",
     "serve": "just serve",
     "build-wasm": "just build-wasm"

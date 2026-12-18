@@ -382,3 +382,34 @@ Compiled all 17 zero-dependency core modules cleanly with `-D warnings`:
   - **Node.js:** `MCP-Guard` quarantine `BLOCKED`, 256-D zero-overlap paraphrase (`"umbrella in Paris"` → `weather.forecast`) in **`3.971 ms`** (`28` tok, `KV=true`), Playbook-First Horn Gate (`L2` section hydrate `29` tok → unlocks `db.migrate_prod`), `8`-entry SHA-256 audit chain verified, and `2,851`-byte cross-instance learned-state persistence verified (`PASS`).
   - **Bun:** Identical 5-stage verification passed with **`2.573 ms`** live 256-D paraphrase planning (`PASS`).
 * **Automated Test Suite:** **`57 / 57` passing tests**, `0` Clippy warnings across all 14 `just ci` stages.
+
+---
+
+## Round 13 — Cryptographic HITL `Ask` Approvals, Markov Speculative Prefetch & Zero-Dep OTLP/JSON Telemetry (`v0.0.8`)
+
+### Systems & Security Discoveries Uncovered in Round 13
+1. **Discovery #22 (Defense-in-Depth Schema Bounds vs. Cryptographic Argument Pinning):** During `eval-approvals`, testing parameter-swap tampering with `amount_cents = 999,999` was caught at **Layer 5a** (`ParamType::Int { max: 50_000 }`, HTTP `400 ValidationFailed`) before even reaching the approval token verifier. Testing with an in-bounds tampered value (`2500 → 4999` cents) proved **Layer 5b** (`approval-args-mismatch`, HTTP `403 Forbidden`) independently blocks subtle in-range TOCTOU parameter swaps!
+2. **Discovery #23 (Write-Epoch Coherence Eliminates Speculative ABA Races):** Capturing `snap_epoch = cache.write_epoch()` before launching a background read-only prefetch and committing results ONLY if `cache.write_epoch() == snap_epoch` guarantees zero stale reads even when a mutating tool executes concurrently while a speculative read is in flight.
+3. **Discovery #24 (Plane-1 Recency Framing vs. System-Prompt Refusal on 1.2B SLMs):** In `eval-live-v008`, placing the locked-step hint in `messages[0]` (system prompt) still caused the 1.2B SLM to politely refuse on `"Refund customer order..."` when only `orders.get_order` was exposed; placing the opaque workflow step banner in the Plane-1 user turn (`[Workflow Step 1: invoke a currently available prerequisite tool (orders.get_order) now; the next step unlocks automatically once it succeeds.]`) immediately restored **100% Turn-1 execution** while preserving **100% Plane-0 KV-cache immutability**!
+
+### Real-World Test R — Cryptographic Human-in-the-Loop `Ask` Approvals (`just eval-approvals`)
+* Live `tool-lattice serve` paused `orders.refund_order` with HTTP **`202 Accepted` (`ticket_id = apr_1_60c6c50fae`)**, minted single-use args-pinned token via `POST /v1/approvals/approve`, and enforced **`3 / 3` security blocks**:
+  1. `[BLOCKED]` Parameter-swap TOCTOU (`2500 → 4999` cents → HTTP `403`).
+  2. `[BLOCKED]` Single-use token replay after valid execution (`200 OK` → 2nd attempt HTTP `403`).
+  3. `[BLOCKED]` `Deny > Ask` dominance (supplying valid approval token on `.env` `Deny` rule → HTTP `403`).
+* Verified `GET /v1/audit` hash-chained all transitions (`approval_requested`, `approval_granted`, `approval_consumed`, `policy_blocked`).
+
+### Real-World Test S — Markov Speculative Read-Only Prefetch (`just eval-prefetch`)
+* **`4 / 4` Unsafe Tool Classes Structurally Blocked:** mutating (`fs.write_file`), destructive egress (`shell.exec`), `Secret`-output (`vault.read_secret`), and circuit-broken (`net.flaky_read`).
+* **Markov Prediction:** `code.grep_files -> [("fs.read_file", 0.8134)]`.
+* **Turn-2 Latency:** Synchronous `35.07 ms` → Speculative Cache Hit **`0.0069 ms` (`5,095×` faster I/O!)** with **`0` stale reads** after write-epoch mutation.
+
+### Real-World Test T — Live OpenTelemetry OTLP/HTTP JSON Exporter (`just eval-telemetry`)
+* Live ephemeral OTLP/HTTP Collector (`POST /v1/traces`) received `1` batch (`2` spans: `tool_lattice.plan_turn` & `tool_lattice.call`, **`1,159` bytes**, `valid_otlp_schema = true`, zero external crates).
+
+### Real-World Test U — Live 1.2B SLM End-to-End (`just eval-live-v008`)
+* Model: `mivi-lfm25-instruct-exact-bench:latest` (1.2B Q4_K_M), **200 tools**, live `tool-lattice serve` + live OTLP Collector:
+  - **Turn 1 (`176` tok, `2,624 ms`):** `orders.get_order` served from speculative cache (**`prefetch_hit = true`**).
+  - **Turn 2 (`292` tok, `4,389 ms`):** `orders.refund_order` paused with HTTP **`202`**, parameter-swap (`2500 → 4999`) blocked (`403`), approved refund executed (**`200 REFUNDED`**), replay blocked (`403`), live OTLP spans flushed (`otlp_flushed = true`), and SHA-256 audit chain verified (`audit_valid = true`).
+  - **Total:** **`468` prompt tokens**, **`7,013 ms`**, **`PASS`**.
+* **WASM & CI Gate:** All **23** core modules + `wasm_api.rs` compile cleanly (`-D warnings`) to **`361.7 KB` (`wasm32-unknown-unknown`)** and **`411 KB` (`wasm32-wasip2`)**; **`60 / 60` tests passing** across all 17 `just ci` stages.

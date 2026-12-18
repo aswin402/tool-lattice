@@ -195,3 +195,12 @@ Every security and telemetry record $e_k$ ($k \ge 1$) is serialized in canonical
 $$h_0 = 0^{64}, \qquad h_k = \text{SHA-256}\!\left(k \,\|\, \text{"|"} \,\|\, h_{k-1} \,\|\, \text{"|"} \,\|\, \text{canon\_json}(e_k)\right)$$
 
 Because each $h_k$ commits to the sequence number, prior head $h_{k-1}$, and canonical event payload, any post-hoc edit, silent deletion, or reordering of any JSONL line breaks the invariant $h_k = \text{recompute}(e_k)$ in $O(N)$ verification time (`AuditLog::verify_chain()`).
+
+---
+
+## 12. Cryptographic Argument-Pinned Approvals & Write-Epoch Prefetch Coherence (`src/approval.rs`, `src/prefetch.rs`, v0.0.8)
+
+1. **Single-Use Parameter-Pinned Approval Commitment:** For any `PolicyDecision::Ask` call $(t, \mathbf{a}_{\text{canon}})$, the pending ticket commits to $H_{\text{args}} = \text{SHA-256}(t \,\|\, \text{"|"} \,\|\, \text{canon\_json}(\mathbf{a}_{\text{canon}}))$. Verification succeeds **if and only if**:
+   $$\text{status}(\text{ticket}) = \text{Approved} \;\land\; \text{SHA-256}(\text{tok}) = h_{\text{tok}} \;\land\; H_{\text{args}}^{\text{live}} = H_{\text{args}}^{\text{pinned}} \;\land\; \text{Policy}(t, \mathbf{a}) \neq \text{Deny}$$
+   and atomically transitions $\text{Approved} \to \text{Consumed}$.
+2. **Write-Epoch Cache Coherence:** Speculative cache entries store $(v, \varepsilon_{\text{snap}}, \tau)$ keyed by $H_{\text{args}}$. Any mutating execution ($\neg\text{read\_only}(t)$) increments global epoch $\varepsilon \leftarrow \varepsilon + 1$. Both in-flight speculative stores ($\varepsilon_{\text{snap}} = \varepsilon$) and reads ($\varepsilon_{\text{entry}} = \varepsilon \land \Delta\tau \le \tau_{\text{ttl}}$) enforce strict epoch equality, preventing stale reads and concurrent write-vs-prefetch ABA races in $O(1)$.

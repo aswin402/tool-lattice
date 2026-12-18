@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.0.8] - 2026-12-18
+
+### Added — Cryptographic Human-in-the-Loop `Ask` Approvals, Markov Speculative Read-Only Prefetch & Zero-Dep OpenTelemetry OTLP/JSON Exporter
+- **Cryptographic Human-in-the-Loop Approval Kernel (`src/approval.rs`, wired into `src/harness.rs`, `src/server.rs`, `src/audit.rs` — 100% WASM-native):**
+  - Eliminates Approval Replay and Parameter-Swap TOCTOU vulnerabilities by pinning every `PolicyDecision::Ask` ticket to `args_hash = sha256("{tool_id}|{canonical_args_json}")`, minting single-use cryptographic approval tokens (`Approved → Consumed`), and preserving strict `Deny > Ask` dominance (tokens can NEVER bypass `PolicyDecision::Deny`, `MiniScope`, or `IfcRuntime`).
+  - Added live HTTP `202 Accepted` pause/resume flow on `tool-lattice serve` (`GET /v1/approvals`, `POST /v1/approvals/approve`, `POST /v1/approvals/deny`) + `ApprovalRequested` / `ApprovalGranted` / `ApprovalConsumed` events in the SHA-256 hash-chained `AuditLog`.
+  - **`just eval-approvals`:** Verified HTTP `202` pause, **3/3 attacks blocked** (`2500 → 4999` parameter-swap TOCTOU, single-use replay, and `.env` `Deny > Ask` dominance), valid pinned execution (`200`), and full SHA-256 audit verification.
+- **Markov Speculative Read-Only Prefetch Cache (`src/prefetch.rs` — WASM-native core + native concurrent runner):**
+  - Uses `ToolTransitionGraph::top_successors` to predict high-probability read-only successors and execute them concurrently while the LLM thinks behind a **6-point safety gate** (`read_only`, `idempotent`, `!destructive`, `Confidentiality != Secret`, `!circuit_open`, `PolicyDecision::Allow`).
+  - Enforces **Write-Epoch Cache Coherence**: every mutating (`!read_only`) tool increments `write_epoch` in O(1), invalidating cached reads and discarding stale in-flight prefetches (`0` stale reads).
+  - **`just eval-prefetch`:** **`4/4` unsafe tool classes blocked**, Markov prediction `code.grep_files → fs.read_file (0.813)`, Turn-2 read latency dropped from **`35.07 ms → 0.0069 ms` (`5,095×` faster cache-hit I/O)**, and **`0` stale reads** after `fs.write_file`.
+- **Zero-Dependency OpenTelemetry OTLP/HTTP JSON Trace Exporter (`src/telemetry.rs`, `src/server.rs`, `src/federation.rs`):**
+  - Generates standards-compliant OpenTelemetry OTLP/JSON (`resourceSpans[].scopeSpans[].spans[]`) with 32-hex `traceId`, 16-hex `spanId`, nanosecond timestamps, and proto3-JSON `AnyValue` attributes with zero external crates.
+  - Added `GET /v1/traces`, `POST /v1/traces/flush`, `GET /v1/prefetch/stats`, and `"otlp_endpoint"` in `tool-lattice.json`; **`just eval-telemetry`** verified live loopback OTLP/HTTP Collector delivery (`1,159` bytes, `valid_otlp_schema = true`).
+- **Live 1.2B SLM End-to-End Verification (`src/v008_eval.rs`, `just eval-live-v008`):**
+  - Live `mivi-lfm25-instruct-exact-bench:latest` (1.2B Q4_K_M, 200 tools) completed `orders.get_order` (Turn 1, **`176` tok**, **`prefetch_hit = true`**) → `orders.refund_order` (Turn 2, **`292` tok**, paused at HTTP **`202`**, parameter-swap `2500 → 4999` blocked `403`, approved execution **`200 REFUNDED`**, replay blocked `403`, live OTLP spans flushed, SHA-256 audit chain valid) in **`468` total tokens (`7.01 s`, `PASS`)**.
+- **WASM & 17-Stage CI Coverage:** All **23** zero-dependency core modules + live `tl_wasm_*` ABI compile cleanly (`-D warnings`) to **`361.7 KB` (`wasm32-unknown-unknown`)** & **`411 KB` (`wasm32-wasip2`)**; test suite expanded to **60/60 passing tests**.
+
+---
+
 ## [0.0.7] - 2026-12-18
 
 ### Added — Declarative Multi-Backend Federation (`tool-lattice.json`), Live Executable WebAssembly Edge ABI & Cryptographic Hash-Chained JSONL Audit Log

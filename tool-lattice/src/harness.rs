@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::approval::{ApprovalReceipt, ApprovalStore, ApprovalTicket};
 use crate::compiler::{
     canonicalize_and_validate, compile_tool, render_frontier_block, render_working_set_block,
     CompileOptions,
@@ -41,6 +42,19 @@ pub struct TurnPlan {
     pub rendered_tools_compact: String,
     pub rendered_frontier_compact: String,
     pub projected_prompt: ProjectedPrompt,
+}
+
+/// Result of executing a single tool call with interactive `PolicyDecision::Ask` support.
+#[derive(Debug, Clone)]
+pub enum ApprovedCallOutcome {
+    Executed {
+        tool_id: String,
+        value: JsonValue,
+        output_label: SecurityLabel,
+        approval_receipt: Option<ApprovalReceipt>,
+        read_only: bool,
+    },
+    ApprovalRequired(ApprovalTicket),
 }
 
 /// Complete, embeddable `ToolLattice` engine for any AI agent harness.
@@ -438,6 +452,128 @@ impl ToolLattice {
         }
 
         Ok((report, combined_out_label))
+    }
+
+    /// Executes a single tool call with interactive `PolicyDecision::Ask` cryptographic
+    /// approval support:
+    /// - `PolicyDecision::Deny` is NEVER bypassable by an approval token (`Deny > Ask`).
+    /// - `PolicyDecision::Ask` without `approval_token` issues an argument-pinned
+    ///   `ApprovalTicket` and returns `Ok(ApprovedCallOutcome::ApprovalRequired(ticket))`.
+    /// - `PolicyDecision::Ask` with `approval_token` verifies exact `(tool_id, canonical_args)`
+    ///   SHA-256 match and consumes the single-use token before running IFC + execution!
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_single_with_approval<H>(
+        &mut self,
+        req: &ToolCallRequest,
+        caller_label: SecurityLabel,
+        world: &mut WorldState,
+        approvals: &mut ApprovalStore,
+        approval_token: Option<&str>,
+        max_output_chars: usize,
+        handler: Arc<H>,
+    ) -> Result<ApprovedCallOutcome>
+    where
+        H: Fn(&ToolCallRequest) -> Result<JsonValue> + Send + Sync + 'static,
+    {
+        let tool = self
+            .registry
+            .get(&req.tool_id)
+            .ok_or_else(|| LatticeError::ToolNotFound {
+                id: req.tool_id.clone(),
+            })?
+            .clone();
+
+        // 1. Canonicalize & validate arguments BEFORE computing args_hash!
+        let canon = canonicalize_and_validate(&tool, &req.args, &self.workspace_root)?;
+
+        // 2. Monotonic argument-level policy evaluation (`Deny > Ask > Allow`).
+        let mut approval_receipt = None;
+        match self.policy.evaluate(&tool, &canon.args) {
+            PolicyDecision::Allow => {}
+            PolicyDecision::Deny { rule, reason } => {
+                // Deny strictly dominates: approval tokens can NEVER override Deny!
+                return Err(LatticeError::PolicyDenied {
+                    tool_id: tool.id,
+                    rule,
+                    reason,
+                });
+            }
+            PolicyDecision::Ask { rule, reason } => match approval_token {
+                Some(tok) if !tok.trim().is_empty() => {
+                    let receipt = approvals.verify_and_consume(tok, &tool.id, &canon.args)?;
+                    approval_receipt = Some(receipt);
+                }
+                _ => {
+                    let ticket = approvals.request_approval(&tool.id, &canon.args, &rule, &reason);
+                    return Ok(ApprovedCallOutcome::ApprovalRequired(ticket));
+                }
+            },
+        }
+
+        // 3. IFC taint + opaque `$handle` resolution (still enforced even when approved!).
+        let (resolved_args, out_label) =
+            self.ifc
+                .check_and_resolve(&tool, &canon.args, caller_label)?;
+
+        let read_only = tool.annotations.read_only;
+        let validated = ToolCallRequest {
+            call_id: req.call_id.clone(),
+            tool_id: req.tool_id.clone(),
+            args: resolved_args,
+        };
+        let mut descriptors = BTreeMap::new();
+        descriptors.insert(tool.id.clone(), tool);
+
+        let report = self
+            .scheduler
+            .execute_batch(&[validated], &descriptors, handler);
+        let first = report
+            .outcomes
+            .into_iter()
+            .next()
+            .ok_or_else(|| LatticeError::ExecutionFailed {
+                tool_id: req.tool_id.clone(),
+                message: "no execution outcome returned".into(),
+            })?;
+
+        let success = first.result.is_ok();
+        self.graph
+            .record_outcome(self.prev_tool.as_deref(), &first.tool_id, success);
+        if success {
+            self.prev_tool = Some(first.tool_id.clone());
+            if let Some(desc) = descriptors.get(&first.tool_id) {
+                world.apply_effects(&desc.add_effects, &desc.del_effects);
+            }
+        }
+        if let Some(session) = self.session.as_mut() {
+            let raw = match &first.result {
+                Ok(v) => v.to_canonical_json(),
+                Err(e) => e.to_string(),
+            };
+            let handle_hint = format!("$log_turn_{}_{}", self.turn_counter, first.call_id);
+            let trunc = truncate_output(
+                &raw,
+                max_output_chars,
+                TruncationStrategy::MiddleOut,
+                &handle_hint,
+            );
+            session.append(EventPayload::ToolResult {
+                turn_id: self.turn_counter,
+                tool_id: first.tool_id.clone(),
+                model_view: trunc.model_view,
+                raw_payload: raw,
+                is_error: !success,
+            });
+        }
+
+        let value = first.result?;
+        Ok(ApprovedCallOutcome::Executed {
+            tool_id: first.tool_id,
+            value,
+            output_label: out_label,
+            approval_receipt,
+            read_only,
+        })
     }
 }
 

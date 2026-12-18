@@ -21,23 +21,26 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use crate::approval::ApprovalStore;
 use crate::audit::{AuditEventKind, AuditLog};
 use crate::codemode::{parse_codemode_program, CodeModeLimits, CodeModeVm};
 use crate::error::{LatticeError, Result};
-use crate::harness::ToolLattice;
+use crate::harness::{ApprovedCallOutcome, ToolLattice};
 use crate::json_parse::parse_json;
 use crate::mcp::{parse_mcp_tool_descriptor, MCP_PROTOCOL_VERSION};
+use crate::prefetch::SpeculativePrefetchCache;
 use crate::registry::ToolFilter;
 use crate::scheduler::ToolCallRequest;
 use crate::security::scope_meet;
 use crate::skills::SkillCatalog;
+use crate::telemetry::{OtelAttrValue, OtelStatusCode, OtlpTraceCollector};
 use crate::types::{
     Confidentiality, ContextBudget, Integrity, JsonValue, SecurityLabel, WorldState,
 };
 
-pub const SERVER_VERSION: &str = "0.0.7";
+pub const SERVER_VERSION: &str = "0.0.8";
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
@@ -51,6 +54,9 @@ pub struct RouterState {
     pub skills: SkillCatalog,
     pub world: WorldState,
     pub audit: AuditLog,
+    pub approvals: ApprovalStore,
+    pub prefetch: Arc<Mutex<SpeculativePrefetchCache>>,
+    pub telemetry: OtlpTraceCollector,
     pub dispatcher: ToolDispatchFn,
     pub resync_hook: Option<ResyncFn>,
     pub requests_served: u64,
@@ -72,6 +78,9 @@ impl RouterState {
             skills,
             world,
             audit: AuditLog::new(),
+            approvals: ApprovalStore::new(),
+            prefetch: Arc::new(Mutex::new(SpeculativePrefetchCache::default())),
+            telemetry: OtlpTraceCollector::new("tool-lattice-router"),
             dispatcher: default_dispatcher,
             resync_hook: None,
             requests_served: 0,
@@ -87,6 +96,11 @@ impl RouterState {
 
     pub fn with_audit(mut self, audit: AuditLog) -> Self {
         self.audit = audit;
+        self
+    }
+
+    pub fn with_telemetry(mut self, telemetry: OtlpTraceCollector) -> Self {
+        self.telemetry = telemetry;
         self
     }
 
@@ -406,6 +420,34 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<RouterState>>) {
             let (status, reason, body) = handle_rest_federation_resync(&mut guard);
             write_http_response(&mut stream, status, reason, &[], &body);
         }
+        ("GET", "/v1/approvals") => {
+            let body = guard.approvals.list_json().to_canonical_json();
+            write_http_response(&mut stream, 200, "OK", &[], &body);
+        }
+        ("POST", "/v1/approvals/approve") => {
+            let (status, reason, body) = handle_rest_approve(&mut guard, &req.body);
+            write_http_response(&mut stream, status, reason, &[], &body);
+        }
+        ("POST", "/v1/approvals/deny") => {
+            let (status, reason, body) = handle_rest_deny_approval(&mut guard, &req.body);
+            write_http_response(&mut stream, status, reason, &[], &body);
+        }
+        ("GET", "/v1/traces") => {
+            let body = guard.telemetry.to_otlp_json().to_canonical_json();
+            write_http_response(&mut stream, 200, "OK", &[], &body);
+        }
+        ("POST", "/v1/traces/flush") => {
+            let (status, reason, body) = handle_rest_flush_traces(&mut guard, &req.body);
+            write_http_response(&mut stream, status, reason, &[], &body);
+        }
+        ("GET", "/v1/prefetch/stats") => {
+            let body = guard
+                .prefetch
+                .lock()
+                .map(|p| p.stats.to_json_value().to_canonical_json())
+                .unwrap_or_else(|_| "{}".to_string());
+            write_http_response(&mut stream, 200, "OK", &[], &body);
+        }
         _ => {
             let err = json_error(&format!("unknown route {} {}", req.method, req.path));
             write_http_response(&mut stream, 404, "Not Found", &[], &err);
@@ -592,7 +634,9 @@ fn execute_plan_from_obj(
         world.granted_scopes = scope_meet(state.lattice.policy.granted_scopes(), &req_scopes);
     }
 
+    let t0 = Instant::now();
     let plan = state.lattice.plan_turn(query, &world, budget, Some(&filter))?;
+    let plan_ns = t0.elapsed().as_nanos();
 
     let mut out = BTreeMap::new();
     out.insert("turn_id".into(), JsonValue::Int(plan.turn_id as i64));
@@ -652,11 +696,37 @@ fn execute_plan_from_obj(
         verbose_tokens: plan.working_set.metrics.total_verbose_tokens,
         kv_cache_hit: kv_hit,
     });
+    state.telemetry.record_span(
+        "tool_lattice.plan_turn",
+        plan_ns,
+        OtelStatusCode::Ok,
+        None,
+        vec![
+            (
+                "tool_lattice.turn_id",
+                OtelAttrValue::Int(plan.turn_id as i64),
+            ),
+            (
+                "tool_lattice.ready_count",
+                OtelAttrValue::Int(plan.ready_frontier.ready_tool_ids.len() as i64),
+            ),
+            (
+                "tool_lattice.compact_tokens",
+                OtelAttrValue::Int(plan.working_set.metrics.total_compact_tokens as i64),
+            ),
+            ("tool_lattice.kv_cache_hit", OtelAttrValue::Bool(kv_hit)),
+        ],
+    );
     out.insert(
         "kv_cache_hit_pct".into(),
         JsonValue::Float(if kv_hit { 100.0 } else { 0.0 }),
     );
     Ok(JsonValue::Object(out))
+}
+
+enum CallDispatchResult {
+    Completed(JsonValue),
+    ApprovalRequired(JsonValue),
 }
 
 fn handle_rest_call(state: &mut RouterState, body: &str) -> (u16, &'static str, String) {
@@ -667,8 +737,11 @@ fn handle_rest_call(state: &mut RouterState, body: &str) -> (u16, &'static str, 
     let Some(obj) = parsed.as_object() else {
         return (400, "Bad Request", json_error("expected JSON object"));
     };
-    match execute_call_from_obj(state, obj) {
-        Ok(val) => (200, "OK", val.to_canonical_json()),
+    match execute_call_dispatch(state, obj) {
+        Ok(CallDispatchResult::Completed(val)) => (200, "OK", val.to_canonical_json()),
+        Ok(CallDispatchResult::ApprovalRequired(val)) => {
+            (202, "Accepted", val.to_canonical_json())
+        }
         Err(LatticeError::PolicyDenied {
             tool_id,
             rule,
@@ -680,6 +753,16 @@ fn handle_rest_call(state: &mut RouterState, body: &str) -> (u16, &'static str, 
                 rule: rule.clone(),
                 reason: reason.clone(),
             });
+            state.telemetry.record_span(
+                "tool_lattice.policy_block",
+                10_000,
+                OtelStatusCode::Error,
+                Some(reason.clone()),
+                vec![
+                    ("tool_lattice.tool_id", OtelAttrValue::Str(tool_id.clone())),
+                    ("tool_lattice.rule", OtelAttrValue::Str(rule.clone())),
+                ],
+            );
             let msg = format!("policy '{rule}' denied '{tool_id}': {reason}");
             (403, "Forbidden", json_error(&msg))
         }
@@ -689,6 +772,13 @@ fn handle_rest_call(state: &mut RouterState, body: &str) -> (u16, &'static str, 
                 tool_id: tool_id.clone(),
                 detail: detail.clone(),
             });
+            state.telemetry.record_span(
+                "tool_lattice.ifc_block",
+                10_000,
+                OtelStatusCode::Error,
+                Some(detail.clone()),
+                vec![("tool_lattice.tool_id", OtelAttrValue::Str(tool_id.clone()))],
+            );
             let msg = format!("IFC security policy blocked '{tool_id}': {detail}");
             (403, "Forbidden", json_error(&msg))
         }
@@ -704,6 +794,16 @@ fn execute_call_from_obj(
     state: &mut RouterState,
     obj: &BTreeMap<String, JsonValue>,
 ) -> Result<JsonValue> {
+    match execute_call_dispatch(state, obj)? {
+        CallDispatchResult::Completed(v) | CallDispatchResult::ApprovalRequired(v) => Ok(v),
+    }
+}
+
+fn execute_call_dispatch(
+    state: &mut RouterState,
+    obj: &BTreeMap<String, JsonValue>,
+) -> Result<CallDispatchResult> {
+    let t0 = Instant::now();
     let tool_id = obj
         .get("tool_id")
         .or_else(|| obj.get("name"))
@@ -733,53 +833,231 @@ fn execute_call_from_obj(
             hydrated_tokens: hydrated.hydrated_tokens,
             full_tokens: hydrated.full_tokens,
         });
-        return Ok(hydrated.to_json_value());
+        state.telemetry.record_span(
+            "tool_lattice.skill_hydrate",
+            t0.elapsed().as_nanos(),
+            OtelStatusCode::Ok,
+            None,
+            vec![
+                ("tool_lattice.skill_slug", OtelAttrValue::Str(hydrated.slug.clone())),
+                (
+                    "tool_lattice.hydrated_tokens",
+                    OtelAttrValue::Int(hydrated.hydrated_tokens as i64),
+                ),
+            ],
+        );
+        return Ok(CallDispatchResult::Completed(hydrated.to_json_value()));
     }
 
     let caller_label = parse_caller_label(obj.get("caller_label").and_then(JsonValue::as_str));
+    let approval_token = obj
+        .get("approval_token")
+        .and_then(JsonValue::as_str)
+        .map(ToString::to_string);
+
     let req = ToolCallRequest {
         call_id: format!("srv_{}", state.requests_served),
         tool_id: tool_id.to_string(),
         args,
     };
+
+    let prefetch_hit_flag = Arc::new(AtomicBool::new(false));
+    let hit_flag_clone = Arc::clone(&prefetch_hit_flag);
+    let prefetch_ref = Arc::clone(&state.prefetch);
     let dispatcher = Arc::clone(&state.dispatcher);
-    let report = state.lattice.execute_calls(
-        &[req],
+    let is_tool_ro = state
+        .lattice
+        .registry
+        .get(tool_id)
+        .map(|d| d.annotations.read_only)
+        .unwrap_or(false);
+
+    let outcome = state.lattice.execute_single_with_approval(
+        &req,
         caller_label,
         &mut state.world,
+        &mut state.approvals,
+        approval_token.as_deref(),
         4096,
-        Arc::new(move |r: &ToolCallRequest| dispatcher(r)),
+        Arc::new(move |r: &ToolCallRequest| {
+            if is_tool_ro {
+                if let Ok(mut cache) = prefetch_ref.lock() {
+                    if let Some((cached_val, _saved_ms)) = cache.take_if_fresh(&r.tool_id, &r.args)
+                    {
+                        hit_flag_clone.store(true, Ordering::Release);
+                        return Ok(cached_val);
+                    }
+                }
+            }
+            dispatcher(r)
+        }),
     )?;
 
-    let first = report
-        .outcomes
-        .into_iter()
-        .next()
-        .ok_or_else(|| LatticeError::ExecutionFailed {
-            tool_id: tool_id.to_string(),
-            message: "no execution outcome returned".into(),
-        })?;
-    let val = first.result?;
-    state.audit.record(AuditEventKind::ToolExecuted {
-        tool_id: first.tool_id.clone(),
-        success: true,
-    });
+    match outcome {
+        ApprovedCallOutcome::ApprovalRequired(ticket) => {
+            state.audit.record(AuditEventKind::ApprovalRequested {
+                ticket_id: ticket.ticket_id.clone(),
+                tool_id: ticket.tool_id.clone(),
+                args_hash: ticket.args_hash.clone(),
+                rule: ticket.rule.clone(),
+            });
+            state.telemetry.record_span(
+                "tool_lattice.approval_required",
+                t0.elapsed().as_nanos(),
+                OtelStatusCode::Unset,
+                None,
+                vec![
+                    ("tool_lattice.tool_id", OtelAttrValue::Str(ticket.tool_id.clone())),
+                    (
+                        "tool_lattice.ticket_id",
+                        OtelAttrValue::Str(ticket.ticket_id.clone()),
+                    ),
+                ],
+            );
+            let mut out = BTreeMap::new();
+            out.insert("status".into(), JsonValue::Str("approval_required".into()));
+            out.insert("ticket".into(), ticket.to_json_value());
+            Ok(CallDispatchResult::ApprovalRequired(JsonValue::Object(out)))
+        }
+        ApprovedCallOutcome::Executed {
+            tool_id: exec_id,
+            value,
+            approval_receipt,
+            read_only,
+            ..
+        } => {
+            if !read_only {
+                if let Ok(mut cache) = state.prefetch.lock() {
+                    cache.on_write_mutation();
+                }
+            }
+            if let Some(rcpt) = approval_receipt {
+                state.audit.record(AuditEventKind::ApprovalConsumed {
+                    ticket_id: rcpt.ticket_id,
+                    tool_id: exec_id.clone(),
+                    approver: rcpt.approver,
+                    args_hash: rcpt.args_hash,
+                });
+            }
+            let was_hit = prefetch_hit_flag.load(Ordering::Acquire);
+            state.audit.record(AuditEventKind::ToolExecuted {
+                tool_id: exec_id.clone(),
+                success: true,
+            });
+            state.telemetry.record_span(
+                "tool_lattice.call",
+                t0.elapsed().as_nanos(),
+                OtelStatusCode::Ok,
+                None,
+                vec![
+                    ("tool_lattice.tool_id", OtelAttrValue::Str(exec_id.clone())),
+                    ("tool_lattice.prefetch_hit", OtelAttrValue::Bool(was_hit)),
+                    ("tool_lattice.read_only", OtelAttrValue::Bool(read_only)),
+                ],
+            );
 
-    let mut out = BTreeMap::new();
-    out.insert("tool_id".into(), JsonValue::Str(first.tool_id));
-    out.insert("result".into(), val);
-    out.insert(
-        "world_predicates".into(),
-        JsonValue::Array(
-            state
-                .world
-                .predicates
-                .iter()
-                .map(|p| JsonValue::Str(p.clone()))
-                .collect(),
-        ),
-    );
-    Ok(JsonValue::Object(out))
+            let mut out = BTreeMap::new();
+            out.insert("tool_id".into(), JsonValue::Str(exec_id));
+            out.insert("result".into(), value);
+            out.insert("prefetch_hit".into(), JsonValue::Bool(was_hit));
+            out.insert(
+                "world_predicates".into(),
+                JsonValue::Array(
+                    state
+                        .world
+                        .predicates
+                        .iter()
+                        .map(|p| JsonValue::Str(p.clone()))
+                        .collect(),
+                ),
+            );
+            Ok(CallDispatchResult::Completed(JsonValue::Object(out)))
+        }
+    }
+}
+
+fn handle_rest_approve(state: &mut RouterState, body: &str) -> (u16, &'static str, String) {
+    let parsed = match parse_json(body) {
+        Ok(v) => v,
+        Err(e) => return (400, "Bad Request", json_error(&e.to_string())),
+    };
+    let Some(obj) = parsed.as_object() else {
+        return (400, "Bad Request", json_error("expected JSON object"));
+    };
+    let Some(ticket_id) = obj.get("ticket_id").and_then(JsonValue::as_str) else {
+        return (400, "Bad Request", json_error("missing 'ticket_id'"));
+    };
+    let approver = obj
+        .get("approver")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("operator");
+    match state.approvals.approve(ticket_id, approver) {
+        Ok(token) => {
+            state.audit.record(AuditEventKind::ApprovalGranted {
+                ticket_id: ticket_id.to_string(),
+                approver: approver.to_string(),
+            });
+            let args_hash = state
+                .approvals
+                .get(ticket_id)
+                .map(|t| t.args_hash.clone())
+                .unwrap_or_default();
+            let mut m = BTreeMap::new();
+            m.insert("status".into(), JsonValue::Str("approved".into()));
+            m.insert("ticket_id".into(), JsonValue::Str(ticket_id.to_string()));
+            m.insert("approver".into(), JsonValue::Str(approver.to_string()));
+            m.insert("approval_token".into(), JsonValue::Str(token));
+            m.insert("args_hash".into(), JsonValue::Str(args_hash));
+            (200, "OK", JsonValue::Object(m).to_canonical_json())
+        }
+        Err(e) => (400, "Bad Request", json_error(&e.to_string())),
+    }
+}
+
+fn handle_rest_deny_approval(state: &mut RouterState, body: &str) -> (u16, &'static str, String) {
+    let parsed = match parse_json(body) {
+        Ok(v) => v,
+        Err(e) => return (400, "Bad Request", json_error(&e.to_string())),
+    };
+    let Some(obj) = parsed.as_object() else {
+        return (400, "Bad Request", json_error("expected JSON object"));
+    };
+    let Some(ticket_id) = obj.get("ticket_id").and_then(JsonValue::as_str) else {
+        return (400, "Bad Request", json_error("missing 'ticket_id'"));
+    };
+    let approver = obj
+        .get("approver")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("operator");
+    let reason = obj
+        .get("reason")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("denied by reviewer");
+    match state.approvals.deny(ticket_id, approver, reason) {
+        Ok(()) => (200, "OK", r#"{"status":"denied"}"#.to_string()),
+        Err(e) => (400, "Bad Request", json_error(&e.to_string())),
+    }
+}
+
+fn handle_rest_flush_traces(state: &mut RouterState, body: &str) -> (u16, &'static str, String) {
+    let override_url = parse_json(body).ok().and_then(|v| {
+        v.as_object()
+            .and_then(|o| o.get("endpoint"))
+            .and_then(JsonValue::as_str)
+            .map(ToString::to_string)
+    });
+    match state.telemetry.flush_http(override_url.as_deref()) {
+        Ok(flushed) => {
+            let mut m = BTreeMap::new();
+            m.insert("exported_spans".into(), JsonValue::Int(flushed as i64));
+            m.insert(
+                "total_exported".into(),
+                JsonValue::Int(state.telemetry.exported_count() as i64),
+            );
+            (200, "OK", JsonValue::Object(m).to_canonical_json())
+        }
+        Err(e) => (400, "Bad Request", json_error(&e.to_string())),
+    }
 }
 
 fn handle_rest_hydrate_skill(state: &mut RouterState, body: &str) -> (u16, &'static str, String) {
@@ -1176,7 +1454,7 @@ mod tests {
         let health = http_request("GET", &format!("{}/health", server.base_url()), &[], None, 5)
             .expect("GET /health");
         assert_eq!(health.status_code, 200);
-        assert!(health.body.contains("\"version\":\"0.0.7\""));
+        assert!(health.body.contains("\"version\":\"0.0.8\""));
 
         // 2. Live MCP Streamable HTTP (`McpStreamableHttpClient` -> `POST /mcp`)
         let mut mcp = McpStreamableHttpClient::new("router", &server.mcp_url());

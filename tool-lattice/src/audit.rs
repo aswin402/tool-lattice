@@ -76,6 +76,22 @@ pub enum AuditEventKind {
         poisoned: usize,
         rug_pulls: usize,
     },
+    ApprovalRequested {
+        ticket_id: String,
+        tool_id: String,
+        args_hash: String,
+        rule: String,
+    },
+    ApprovalGranted {
+        ticket_id: String,
+        approver: String,
+    },
+    ApprovalConsumed {
+        ticket_id: String,
+        tool_id: String,
+        approver: String,
+        args_hash: String,
+    },
 }
 
 impl AuditEventKind {
@@ -91,6 +107,9 @@ impl AuditEventKind {
             Self::SkillHydrated { .. } => "skill_hydrated",
             Self::SkillQuarantined { .. } => "skill_quarantined",
             Self::FederationSynced { .. } => "federation_synced",
+            Self::ApprovalRequested { .. } => "approval_requested",
+            Self::ApprovalGranted { .. } => "approval_granted",
+            Self::ApprovalConsumed { .. } => "approval_consumed",
         }
     }
 
@@ -191,6 +210,35 @@ impl AuditEventKind {
                 m.insert("registered".into(), JsonValue::Int(*registered as i64));
                 m.insert("poisoned".into(), JsonValue::Int(*poisoned as i64));
                 m.insert("rug_pulls".into(), JsonValue::Int(*rug_pulls as i64));
+            }
+            Self::ApprovalRequested {
+                ticket_id,
+                tool_id,
+                args_hash,
+                rule,
+            } => {
+                m.insert("ticket_id".into(), JsonValue::Str(ticket_id.clone()));
+                m.insert("tool_id".into(), JsonValue::Str(tool_id.clone()));
+                m.insert("args_hash".into(), JsonValue::Str(args_hash.clone()));
+                m.insert("rule".into(), JsonValue::Str(rule.clone()));
+            }
+            Self::ApprovalGranted {
+                ticket_id,
+                approver,
+            } => {
+                m.insert("ticket_id".into(), JsonValue::Str(ticket_id.clone()));
+                m.insert("approver".into(), JsonValue::Str(approver.clone()));
+            }
+            Self::ApprovalConsumed {
+                ticket_id,
+                tool_id,
+                approver,
+                args_hash,
+            } => {
+                m.insert("ticket_id".into(), JsonValue::Str(ticket_id.clone()));
+                m.insert("tool_id".into(), JsonValue::Str(tool_id.clone()));
+                m.insert("approver".into(), JsonValue::Str(approver.clone()));
+                m.insert("args_hash".into(), JsonValue::Str(args_hash.clone()));
             }
         }
         JsonValue::Object(m)

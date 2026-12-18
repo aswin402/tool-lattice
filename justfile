@@ -133,11 +133,27 @@ eval-live-v007 MODEL=default_model HOST=default_host:
 eval-wasm: build-wasm
     node tool-lattice/examples/wasm_edge_demo.mjs
 
+# REAL-WORLD TEST R: Cryptographic Human-in-the-Loop `Ask` Approvals (202 pause, parameter-swap & replay block, Deny dominance)
+eval-approvals:
+    forge run --release --manifest-path {{manifest}} -- eval-approvals
+
+# REAL-WORLD TEST S: Markov Speculative Read-Only Prefetch & Write-Epoch Coherence Benchmark
+eval-prefetch:
+    forge run --release --manifest-path {{manifest}} -- eval-prefetch
+
+# REAL-WORLD TEST T: Live Zero-Dependency OpenTelemetry OTLP/HTTP JSON Collector Test (`POST /v1/traces`)
+eval-telemetry:
+    forge run --release --manifest-path {{manifest}} -- eval-telemetry
+
+# REAL-WORLD TEST U: Live 1.2B SLM End-to-End (Prefetch Hit + HITL 202 Approval + Parameter-Swap/Replay Block + Live OTLP)
+eval-live-v008 MODEL=default_model HOST=default_host:
+    forge run --release --manifest-path {{manifest}} -- eval-live-v008 "{{MODEL}}" "{{HOST}}"
+
 # Run standalone MCP `2025-03-26` Streamable HTTP + REST router daemon (`tool-lattice serve`)
 serve BIND="127.0.0.1:8787" WORKSPACE="." CATALOG="60":
     forge run --release --manifest-path {{manifest}} -- serve --bind "{{BIND}}" --workspace "{{WORKSPACE}}" --catalog "{{CATALOG}}"
 
-# Cross-compile core library (20 zero-dep modules + WASM Edge ABI) to real `wasm32-unknown-unknown` & `wasm32-wasip2` artifacts
+# Cross-compile core library (23 zero-dep modules + WASM Edge ABI) to real `wasm32-unknown-unknown` & `wasm32-wasip2` artifacts
 build-wasm:
     mkdir -p tool-lattice/target/wasm32-unknown-unknown/release tool-lattice/target/wasm32-wasip2/release
     rustc +stable --edition 2021 --crate-name tool_lattice --crate-type rlib --target wasm32-unknown-unknown -C opt-level=z -C panic=abort -D warnings tool-lattice/src/lib.rs --out-dir tool-lattice/target/wasm32-unknown-unknown/release
@@ -154,5 +170,5 @@ size:
 timings:
     cd tool-lattice && forge timings --release
 
-# Full local CI gate (lint + fast tests + offline benchmarks + MCP/UTCP + online + codemode + embedders + delegation + skills + server + federation + Python FFI + live WASM Node host)
-ci: lint test bench eval-protocols eval-online eval-codemode eval-embedders eval-delegation eval-skills eval-server eval-federation eval-ffi eval-wasm
+# Full local CI gate (17 stages: lint + tests + offline benchmarks + MCP/UTCP + online + codemode + embedders + delegation + skills + server + federation + approvals + prefetch + OTLP + Python FFI + live Node.js WASM)
+ci: lint test bench eval-protocols eval-online eval-codemode eval-embedders eval-delegation eval-skills eval-server eval-federation eval-approvals eval-prefetch eval-telemetry eval-ffi eval-wasm

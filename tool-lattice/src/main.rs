@@ -27,6 +27,10 @@ use tool_lattice::v006_eval::{
     run_delegation_benchmark, run_live_v006_slm_eval, run_server_benchmark, run_skills_benchmark,
 };
 use tool_lattice::v007_eval::{run_federation_benchmark, run_live_v007_slm_eval};
+use tool_lattice::v008_eval::{
+    run_approvals_benchmark, run_live_v008_slm_eval, run_prefetch_benchmark,
+    run_telemetry_benchmark,
+};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -204,6 +208,42 @@ fn main() {
                 }
                 Err(e) => {
                     eprintln!("eval-live-v007 error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "eval-approvals" => {
+            if let Err(e) = run_approvals_benchmark() {
+                eprintln!("eval-approvals error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-prefetch" => {
+            if let Err(e) = run_prefetch_benchmark() {
+                eprintln!("eval-prefetch error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-telemetry" => {
+            if let Err(e) = run_telemetry_benchmark() {
+                eprintln!("eval-telemetry error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-live-v008" => {
+            let model = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("mivi-lfm25-instruct-exact-bench:latest");
+            let host = args.get(3).map(String::as_str).unwrap_or("127.0.0.1:11434");
+            match run_live_v008_slm_eval(model, host) {
+                Ok(true) => {}
+                Ok(false) => {
+                    eprintln!("eval-live-v008 did not pass all live checks");
+                    std::process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("eval-live-v008 error: {e}");
                     std::process::exit(1);
                 }
             }

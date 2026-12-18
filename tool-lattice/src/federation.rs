@@ -31,6 +31,7 @@ use crate::scheduler::ToolCallRequest;
 use crate::security::{ArgPredicate, PolicyEffect, PolicyEngine, PolicyRule};
 use crate::server::{ResyncFn, RouterState, ToolDispatchFn};
 use crate::skills::SkillCatalog;
+use crate::telemetry::OtlpTraceCollector;
 use crate::types::{JsonValue, WorldState};
 use crate::utcp::{fetch_utcp_manual_http, UtcpExecutor};
 
@@ -60,6 +61,7 @@ pub struct FederationConfig {
     pub bind: String,
     pub embedder: String,
     pub audit_log: Option<String>,
+    pub otlp_endpoint: Option<String>,
     pub catalog_size: usize,
     pub skills_dirs: Vec<String>,
     pub world_predicates: Vec<String>,
@@ -78,6 +80,7 @@ impl Default for FederationConfig {
             bind: "127.0.0.1:8787".to_string(),
             embedder: "semantic_concept".to_string(),
             audit_log: None,
+            otlp_endpoint: None,
             catalog_size: 0,
             skills_dirs: Vec::new(),
             world_predicates: Vec::new(),
@@ -118,6 +121,11 @@ impl FederationConfig {
         if let Some(al) = root.get("audit_log").and_then(JsonValue::as_str) {
             if !al.is_empty() {
                 cfg.audit_log = Some(al.to_string());
+            }
+        }
+        if let Some(otlp) = root.get("otlp_endpoint").and_then(JsonValue::as_str) {
+            if !otlp.is_empty() {
+                cfg.otlp_endpoint = Some(otlp.to_string());
             }
         }
         if let Some(n) = root.get("catalog_size").and_then(JsonValue::as_i64) {
@@ -616,9 +624,15 @@ pub fn bootstrap_router_from_config(
         Ok(rep.to_json_value())
     });
 
+    let mut telemetry = OtlpTraceCollector::new("tool-lattice-federated");
+    if let Some(ep) = &config.otlp_endpoint {
+        telemetry = telemetry.with_endpoint(ep.clone());
+    }
+
     let state = RouterState::new(lattice, skills, world)
         .with_dispatcher(dispatcher)
         .with_audit(audit)
+        .with_telemetry(telemetry)
         .with_resync_hook(resync_hook);
 
     Ok((state, summary))
