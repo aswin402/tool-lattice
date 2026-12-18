@@ -1,6 +1,10 @@
-# Mathematical Foundations of `tool-lattice`
+<div align="center">
+  <img src="../assets/logo.png" alt="ToolLattice Logo" width="96" height="96">
+  <h1>Mathematical Foundations of <code>tool-lattice</code></h1>
+  <p><em>12 Formal Mathematical Structures · v0.0.1 → v0.0.8</em></p>
+</div>
 
-This document formalizes the six mathematical structures powering `tool-lattice` so that **Small Language Models (SLMs, 1.5B–8B, 4K–8K windows)** and **Frontier Large Language Models (LLMs, 128K–1M windows)** operate at parity without suffering from either **"too many tools"** (attention dilution, context starvation) or **"too few tools"** (missing affordances, brittle shell improvisation).
+This document formalizes the **twelve mathematical structures** powering `tool-lattice` (`v0.0.1` → `v0.0.8`) so that **Small Language Models (SLMs, 1.2B–8B, 4K–8K windows)** and **Frontier Large Language Models (LLMs, 128K–1M windows)** operate at parity without suffering from either **"too many tools"** (attention dilution, context starvation) or **"too few tools"** (missing affordances, brittle shell improvisation).
 
 ---
 

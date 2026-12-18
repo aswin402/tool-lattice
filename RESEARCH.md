@@ -1,6 +1,14 @@
-# AI Agent Tool Systems & Management: Master Research Synthesis & Architecture Blueprint
+<div align="center">
+  <a href="README.md">
+    <img src="tool-lattice/assets/logo.png" alt="ToolLattice Logo" width="96" height="96">
+  </a>
+  <h1>AI Agent Tool Systems &amp; Management</h1>
+  <p><strong>Master Research Synthesis &amp; Architecture Blueprint</strong></p>
+</div>
 
 > **Research Goal:** Understand how modern AI agents register, discover, expose, govern, execute, sandbox, and scale tools for LLMs—synthesizing **10+ production & emerging AI agents**, **27+ open-source infrastructure projects**, **39 academic papers (2023–2026)**, and **25 frontier engineering articles**.
+>
+> **Implemented Engine (`v0.0.8`):** This research directly powers **`ToolLattice`** ([root README](README.md) · [crate guide](tool-lattice/README.md) · [Architecture](tool-lattice/docs/ARCHITECTURE.md) · [Mathematics](tool-lattice/docs/MATHEMATICS.md) · [Experiment Log](tool-lattice/docs/EXPERIMENT_LOG.md)).
 
 ---
 

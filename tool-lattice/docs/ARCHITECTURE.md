@@ -1,6 +1,10 @@
-# `tool-lattice` System Architecture
+<div align="center">
+  <img src="../assets/logo.png" alt="ToolLattice Logo" width="96" height="96">
+  <h1><code>tool-lattice</code> System Architecture</h1>
+  <p><em>v0.0.8 · 23 WASM-Native Core Modules · 35 Total Modules · 0 External Crates</em></p>
+</div>
 
-`tool-lattice` is a **zero-dependency, pure-Rust** mathematical tool management engine designed to drop into any AI agent harness (CLI coding agents, daemon agents, multi-tenant orchestrators, or edge/local SLM runtimes).
+`tool-lattice` is a **zero-dependency, pure-Rust** mathematical tool management engine designed to drop into any AI agent harness (CLI coding agents, federated MCP/REST router daemons, multi-agent orchestrators, Python/C bindings, or edge WebAssembly/SLM runtimes).
 
 ---
 
@@ -8,44 +12,44 @@
 
 ```mermaid
 flowchart TB
-    subgraph L1["Layer 1 — Zero-Trust Registry & Supply-Chain Pinning (registry.rs, crypto.rs, security.rs)"]
+    subgraph L1["Layer 1 — Zero-Trust Registry, Progressive Skills & Protocol Adapters (registry.rs, skills.rs, mcp.rs, utcp.rs, crypto.rs)"]
         R1["3-Stage MCP-Guard Ingestion Scanner (Poisoning · BiDi Unicode · Cross-Server Shadowing)"]
-        R2["ETDI Canonical SHA-256 Pinning (Rug-Pull Drift Quarantine)"]
-        R3["BTree-Ordered Deterministic ToolRegistry + ToolFilter (Deny > Allow) + Sibling Audit"]
+        R2["ETDI Canonical SHA-256 Pinning (Rug-Pull Drift Quarantine) + L0->L1->L2 SKILL.md Catalog"]
+        R3["Native MCP 2025-03-26 (stdio + Streamable HTTP SSE) & Proxy-Free UTCP Direct Adapters"]
     end
 
-    subgraph L2["Layer 2 — Hybrid Index & Online Graph (index.rs, graph.rs)"]
-        I1["Inverted-Posting Multi-Field BM25+ + 128-D TDWA Embeddings (Pluggable SemanticEmbedder)"]
-        I2["Path-Literal Query Normalizer + Distinguishing-Negation Anti-Pattern Penalty"]
-        I3["Markov Tool Transition Graph + Beta-Bernoulli Bayesian Circuit Breaker"]
+    subgraph L2["Layer 2 — Confidence-Scaled Hybrid Index, Embedders & Online Graph (index.rs, embedders.rs, online_learning.rs, graph.rs)"]
+        I1["Adaptive BM25+ + Pluggable SemanticEmbedder (128-D Subword · 256-D SemanticConcept · Cached Ollama Neural)"]
+        I2["Path-Literal Query Normalizer + Distinguishing-Negation Penalty + OOV-IDF OnlineToolAligner"]
+        I3["Persistent Markov Transition Graph + Beta-Bernoulli Bayesian Circuit Breaker"]
     end
 
-    subgraph L3["Layer 3 — Formal Logic & Goldilocks Optimizer (logic.rs, goldilocks.rs)"]
+    subgraph L3["Layer 3 — Formal Logic, Playbook Gating & Goldilocks Optimizer (logic.rs, goldilocks.rs)"]
         G1["WorldState Precondition Lattice + MiniScope Hierarchy + Lazy Horn-Clause Backward Chaining"]
-        G2["Clause + Aspect Submodular Facility Location + Jevons-Invariant Cognitive Penalty"]
-        G3["Atomic Prerequisite Bundles + Dynamic Ready-Frontier Gating F*(S*, W) + Opaque Lock Banner"]
+        G2["Playbook-First Gating & Loaded-Skill Idempotence + Clause/Aspect Submodular Facility Location"]
+        G3["Jevons-Invariant Cognitive Penalty + Dynamic Ready-Frontier F*(S*, W) + Opaque Lock Banner"]
     end
 
-    subgraph L4["Layer 4 — Compact Compiler & Two-Plane KV-Cache Wire (compiler.rs, wire.rs, json_parse.rs)"]
+    subgraph L4["Layer 4 — Compact Compiler, Two-Plane KV-Cache Wire & Federated Daemon (compiler.rs, wire.rs, server.rs, federation.rs, json_parse.rs)"]
         W1["Deterministic TSCG Frontier Compiler (~60% Compression) + Universal Polyglot Call Parser"]
-        W2["Plane 0: SHA-256 Pinned Immutable Core Prefix (WireCommitment -> 100% KV-Cache Hit Rate)"]
-        W3["Plane 1: Append-Only SessionEventLog + surfaceOp Projection + V3.2 Turn-Scoped Reasoning"]
+        W2["Plane 0: SHA-256 Pinned Immutable Core Prefix (WireCommitment -> 100% KV-Cache) + Plane 1 SessionEventLog"]
+        W3["Standalone `tool-lattice serve` (4-Tool MCP Streamable HTTP + REST + tool-lattice.json FederatedHub)"]
     end
 
-    subgraph L5["Layer 5 — Argument Canonicalizer & Security Kernel (compiler.rs, security.rs)"]
-        S1["SLM-Friendly Canonicalizer (Bare-Name Resolve · Singleton Unwrap · Read-Only Cap Clamp · Path Guard)"]
-        S2["Monotonic Argument Policy Engine (Deny > Ask > Allow · Progent Freeze)"]
-        S3["IFC Product Lattice + Opaque $ref_N Handles (Lethal Trifecta Defense)"]
+    subgraph L5["Layer 5 — Canonicalizer, Multi-Agent Delegation, HITL Approvals & Audit (security.rs, delegation.rs, approval.rs, audit.rs)"]
+        S1["SLM-Friendly Canonicalizer + Progent Monotonic Policy Engine (Deny > Ask > Allow)"]
+        S2["MiniScope Parent->Child Capability Meet (P ⊓ R) + Cross-Agent IFC Taint Conservation ($child_ Handles)"]
+        S3["Single-Use Argument-Pinned HITL ApprovalStore (HTTP 202) + Tamper-Evident SHA-256 JSONL AuditLog"]
     end
 
-    subgraph L6["Layer 6 — Lock-Partitioned Concurrency & Telemetry (scheduler.rs, harness.rs)"]
-        E1["RwLock Partitioned Scheduler (Parallel Shared-Read Batches / Exclusive Serial Writes)"]
-        E2["Directional Truncation (Head / Tail / Middle-Out) + Lossless Raw Event-Log Spill"]
-        E3["Online Feedback Loop (Update Markov Graph, Bayesian Health & WorldState Effects)"]
+    subgraph L6["Layer 6 — Code-Mode VM, Markov Prefetch, Concurrency, OTLP & Edge Bindings (codemode.rs, prefetch.rs, scheduler.rs, telemetry.rs, ffi.rs, wasm_api.rs)"]
+        E1["IFC-Tracked `lattice.exec` Code-Mode VM + Write-Epoch Speculative Read-Only Prefetch (5,095x Hit I/O)"]
+        E2["RwLock Lock-Partitioned Batch Scheduler + Directional Truncation + Zero-Dep OTLP/HTTP JSON Telemetry"]
+        E3["Panic-Safe C-ABI FFI (libtool_lattice.so) + 361.7 KB Live Executable WebAssembly Edge ABI (Node/Bun)"]
     end
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
-    L6 -.->|"Outcomes & Effects"| L2
+    L6 -.->|"Outcomes, Prefetch, Audit & WorldState Effects"| L2
 ```
 
 ---
@@ -130,3 +134,5 @@ PREREQUISITE ORDER:
 | `src/v006_eval.rs` | Multi-agent delegation (`eval-delegation`), progressive `SKILL.md` (`eval-skills`), live router daemon (`eval-server`), and live 1.2B SLM end-to-end (`eval-live-v006`) suites |
 | `src/v007_eval.rs` | Declarative multi-backend federation (`eval-federation`) & live 1.2B SLM cross-protocol MCP `stdio` + UTCP Direct (`eval-live-v007`) suites |
 | `src/v008_eval.rs` | Cryptographic HITL approvals (`eval-approvals`), Markov speculative prefetch (`eval-prefetch`), live OTLP collector (`eval-telemetry`), and live 1.2B SLM end-to-end (`eval-live-v008`) suites |
+| `include/` & `examples/` | C99 header (`tool_lattice.h`), TypeScript WASM ABI (`tool_lattice_wasm.d.ts`), Python 3 `ctypes` demo (`python_ctypes_demo.py`), and Node.js/Bun WASM edge demo (`wasm_edge_demo.mjs`) |
+| `assets/` | Official `ToolLattice` visual brand kit (`logo.png`, `logo.svg`, `banner.svg`) |

@@ -1,21 +1,36 @@
-# `tool-lattice` Experimental Research & Benchmark Log
+<div align="center">
+  <img src="../assets/logo.png" alt="ToolLattice Logo" width="96" height="96">
+  <h1><code>tool-lattice</code> Experimental Research &amp; Benchmark Log</h1>
+  <p><em>Rounds 1 → 13 · v0.0.1 → v0.0.8 · Offline Ablations &amp; Live 1.2B SLM Validation</em></p>
+</div>
 
 > Every architectural hypothesis, implementation iteration, empirical benchmark table, discovered failure mode, negative scientific result, and mathematical refinement is recorded chronologically below. Every table is directly reproducible via `forge` + `just`:
 > ```bash
-> just bench             # 7-variant offline ablation + 60..2500 scale + 10-attack security
-> just inspect 500       # per-scenario diagnostics
-> just test              # 35 unit + OOD/stress tests via `forge test --fast`
-> just eval-live         # 5-regime live SLM/LLM benchmark via Ollama HTTP
-> just eval-workspace    # live SLM executing real OS fs/rustc tools + MCPTox probe
-> just eval-protocols    # live MCP stdio + Streamable HTTP SSE + UTCP Direct benchmark & rug-pull test
-> just eval-mcp-agent    # live 1.2B SLM autonomously fixing a real Rust bug over stdio MCP
-> just eval-online       # Online Metric-Learning Alignment on unseen org jargon (500 tools)
-> just eval-codemode     # Sandboxed `lattice.exec` Code-Mode VM (parallel + token strip + 4/4 IFC blocks)
-> just eval-codemode-live # Live 1.2B SLM solving a 2-step workflow in 1 turn via `lattice.exec`
-> just eval-ffi          # Live Python 3 ctypes C-ABI + state persistence round-trip
-> just eval-embedders    # SubwordHash (128-D) vs SemanticConcept (256-D) + persistence check
+> just ci                   # Full 17-stage local CI gate (lint + 60 fast tests + offline/protocol/daemon/FFI/WASM suites)
+> just bench                # 7-variant offline ablation + 60..2500 scale + 10-attack security
+> just inspect 500          # Per-scenario diagnostics
+> just test                 # 60 unit + OOD/stress + integration tests via `forge test --fast`
+> just eval-live            # 5-regime live SLM/LLM benchmark via Ollama HTTP
+> just eval-workspace       # Live SLM executing real OS fs/rustc tools + MCPTox probe
+> just eval-protocols       # Live MCP stdio + Streamable HTTP SSE + UTCP Direct benchmark & rug-pull test
+> just eval-mcp-agent       # Live 1.2B SLM autonomously fixing a real Rust bug over stdio MCP
+> just eval-online          # Online Metric-Learning Alignment on unseen org jargon (500 tools)
+> just eval-codemode        # Sandboxed `lattice.exec` Code-Mode VM (parallel + token strip + 4/4 IFC blocks)
+> just eval-codemode-live   # Live 1.2B SLM solving a 2-step workflow in 1 turn via `lattice.exec`
+> just eval-ffi             # Live Python 3 ctypes C-ABI + state persistence round-trip
+> just eval-embedders       # SubwordHash (128-D) vs SemanticConcept (256-D) + persistence check
 > just eval-live-paraphrase # Live 1.2B SLM on 6 zero-lexical-overlap human paraphrases (500 tools)
-> just build-wasm        # Cross-compile 17 core modules to `wasm32-unknown-unknown` & `wasm32-wasip2`
+> just eval-delegation      # Multi-agent MiniScope capability meet + cross-agent IFC + learning merge-back
+> just eval-skills          # Progressive SKILL.md (L0->L1->L2) disclosure + poisoning & live tamper checks
+> just eval-server          # Live standalone `tool-lattice serve` MCP Streamable HTTP + REST daemon benchmark
+> just eval-live-v006       # Live 1.2B SLM over `tool-lattice serve` (Playbook-Gated DB migration + MiniScope sub-harness)
+> just eval-federation      # Declarative `tool-lattice.json` federation + hot-resync rug-pull sweep + audit chain
+> just eval-live-v007       # Live 1.2B SLM cross-protocol federated agent (MCP stdio + UTCP Direct + audit.jsonl)
+> just eval-wasm            # Cross-compile 23 core modules to 361.7 KB wasm32/411 KB wasip2 & run live Node/Bun suite
+> just eval-approvals       # Cryptographic single-use argument-pinned HITL `Ask` approvals (HTTP 202 + 3/3 attacks blocked)
+> just eval-prefetch        # Markov speculative read-only prefetch (4/4 unsafe blocked, 5,095x hit I/O, 0 stale reads)
+> just eval-telemetry       # Zero-dep OpenTelemetry OTLP/HTTP JSON live collector trace verification
+> just eval-live-v008       # Live 1.2B SLM end-to-end (prefetch hit + HTTP 202 approval + TOCTOU/replay blocks + OTLP)
 > ```
 
 ---

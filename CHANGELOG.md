@@ -1,4 +1,9 @@
-# Changelog
+<div align="center">
+  <a href="README.md">
+    <img src="tool-lattice/assets/logo.png" alt="ToolLattice Logo" width="84" height="84">
+  </a>
+  <h1>Changelog</h1>
+</div>
 
 All notable research findings, architectural milestones, algorithmic refinements, and benchmark improvements in **`tool-lattice`** (`agent_tool_system`) are documented in this file.
 

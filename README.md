@@ -20,7 +20,7 @@
 <br />
 <div align="center">
   <a href="https://github.com/aswin402/tool-lattice">
-    <img src="tool-lattice/assets/logo.svg" alt="ToolLattice Logo" width="84" height="84">
+    <img src="tool-lattice/assets/logo.png" alt="ToolLattice Logo" width="156" height="156">
   </a>
 
   <h1 align="center">ToolLattice</h1>
@@ -36,6 +36,8 @@
     <br />
     <a href="#benchmarks-v008">View Benchmarks</a>
     &middot;
+    <a href="tool-lattice/README.md">Crate Guide</a>
+    &middot;
     <a href="RESEARCH.md">Research Survey (10+ Agents &amp; 39 Papers)</a>
     &middot;
     <a href="CHANGELOG.md">Changelog (v0.0.8)</a>
@@ -44,6 +46,10 @@
     &middot;
     <a href="https://github.com/aswin402/tool-lattice/issues/new?labels=enhancement">Request Feature</a>
   </p>
+
+  <a href="https://github.com/aswin402/tool-lattice">
+    <img src="tool-lattice/assets/banner.svg" alt="ToolLattice Banner" width="100%">
+  </a>
 </div>
 
 <!-- TABLE OF CONTENTS -->
@@ -215,7 +221,7 @@ Reproducible via `just bench` on a **500-tool enterprise + coding catalog** acro
 | 4. `Iter-2: Hybrid-TDWA` *(k=8)* | 8.0 *(8.0 / 8.0)* | 1,315 | 94.4% | 27.1% | 39.6% | 66.7% | 10.5% | 0% / 0% / 88.9% | 1.33 | 5.6% | 265 µs |
 | 5. `Iter-3: +LogicLattice` *(k=8)* | 8.0 *(8.0 / 8.0)* | 1,273 | 100.0% | 29.2% | 42.7% | 100.0% | 5.3% | 0% / 0% / 100.0% | 1.30 | 5.6% | 475 µs |
 | 6. `Iter-4: +Goldilocks` *(JSON)* | 2.4 *(1.0 / 4.2)* | 386 | 100.0% | 98.1% | 98.9% | 100.0% | 0.0% | 72.2% / 100% / 100% | 0.59 | 5.6% | 815 µs |
-| **7. `ToolLattice-Full` *(v0.0.6)*** | **2.3 *(1.0 / 4.2)*** | **158** | **100.0%** | **100.0%** | **100.0%** | **100.0%** | **0.0%** | **100% / 100% / 100%** | **0.57** | **100.0%** | **1,604 µs** |
+| **7. `ToolLattice-Full` *(v0.0.8)*** | **2.3 *(1.0 / 4.2)*** | **158** | **100.0%** | **100.0%** | **100.0%** | **100.0%** | **0.0%** | **100% / 100% / 100%** | **0.57** | **100.0%** | **1,604 µs** |
 
 * **Multi-Scale Stress (`60 → 2,500` tools):** At **2,500 tools**, `ToolLattice` achieves **1.44 ms** P50 selection latency and **157 tokens/turn** vs. 582,237 DumpAll (**99.97% token reduction**).
 * **Zero-Trust Security Suite:** **10 / 10** adversarial attacks blocked (**0% ASR**) with **0 / 60** benign false positives.
@@ -466,10 +472,11 @@ This repository houses **both** the Rust implementation (`tool-lattice/`) and th
 | [`notes/04_oss_tool_ecosystem.md`](notes/04_oss_tool_ecosystem.md) | Survey of 27+ OSS protocols, gateways, SDKs, auth brokers, and microVM sandboxes |
 | [`notes/05_research_papers.md`](notes/05_research_papers.md) | Literature review of 39 academic papers & benchmarks (2023–2026) |
 | [`notes/06_engineering_blogs.md`](notes/06_engineering_blogs.md) | Synthesis of 25 frontier production engineering articles & benchmarks |
-| [`tool-lattice/`](tool-lattice/) | Pure-Rust `tool-lattice` library, CLI benchmark runner, OOD stress tests, and technical docs |
-| [`tool-lattice/docs/ARCHITECTURE.md`](tool-lattice/docs/ARCHITECTURE.md) | 6-layer architecture, Two-Plane KV-Cache wire spec, and module map |
-| [`tool-lattice/docs/MATHEMATICS.md`](tool-lattice/docs/MATHEMATICS.md) | Formal equations, submodular coverage bounds, lattices, and complexity analysis |
-| [`tool-lattice/docs/EXPERIMENT_LOG.md`](tool-lattice/docs/EXPERIMENT_LOG.md) | Full Round 1 → Round 5 ablation logs, disproved hypotheses, and latency sweeps |
+| [`tool-lattice/`](tool-lattice/) | Pure-Rust `tool-lattice` library, CLI benchmark runner, OOD stress tests, C-ABI/WASM headers, and technical docs ([crate README](tool-lattice/README.md)) |
+| [`tool-lattice/assets/`](tool-lattice/assets/) | Official `ToolLattice` brand kit: studio emblem ([`logo.png`](tool-lattice/assets/logo.png)), pure-vector SVG mark ([`logo.svg`](tool-lattice/assets/logo.svg)), and GitHub banner ([`banner.svg`](tool-lattice/assets/banner.svg)) |
+| [`tool-lattice/docs/ARCHITECTURE.md`](tool-lattice/docs/ARCHITECTURE.md) | 6-layer architecture, Two-Plane KV-Cache wire spec, and complete `v0.0.8` module map |
+| [`tool-lattice/docs/MATHEMATICS.md`](tool-lattice/docs/MATHEMATICS.md) | 12 formal mathematical sections: submodular coverage bounds, lattices, approvals, prefetch coherence, and complexity analysis |
+| [`tool-lattice/docs/EXPERIMENT_LOG.md`](tool-lattice/docs/EXPERIMENT_LOG.md) | Full Round 1 → Round 13 ablation logs, live 1.2B SLM studies, disproved hypotheses, and latency sweeps |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
