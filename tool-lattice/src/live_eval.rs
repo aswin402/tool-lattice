@@ -8,12 +8,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::bench::build_realistic_catalog;
 use crate::compiler::{
@@ -24,6 +22,7 @@ use crate::error::{LatticeError, Result};
 use crate::goldilocks::{GoldilocksConfig, GoldilocksOptimizer, WorkingSetPlan};
 use crate::graph::ToolTransitionGraph;
 use crate::harness::ToolLattice;
+use crate::http_client::http_post_json;
 use crate::index::{FieldWeights, HybridToolIndex, SubwordHashEmbedder};
 use crate::json_parse::parse_json;
 use crate::logic::LogicEngine;
@@ -178,75 +177,6 @@ pub fn ollama_chat(
         output_tokens,
         wall_ms,
     })
-}
-
-fn http_post_json(host: &str, path: &str, body: &str) -> Result<String> {
-    let clean_host = host
-        .trim_start_matches("http://")
-        .trim_start_matches("https://")
-        .trim_end_matches('/');
-
-    let mut stream = TcpStream::connect(clean_host).map_err(|e| LatticeError::ExecutionFailed {
-        tool_id: "http".into(),
-        message: format!("failed to connect to {clean_host}: {e}"),
-    })?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-
-    let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: {clean_host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    stream
-        .write_all(req.as_bytes())
-        .map_err(|e| LatticeError::ExecutionFailed {
-            tool_id: "http".into(),
-            message: format!("HTTP write failed: {e}"),
-        })?;
-
-    let mut raw = Vec::new();
-    stream
-        .read_to_end(&mut raw)
-        .map_err(|e| LatticeError::ExecutionFailed {
-            tool_id: "http".into(),
-            message: format!("HTTP read failed: {e}"),
-        })?;
-
-    let raw_str = String::from_utf8_lossy(&raw);
-    let Some((headers, body_part)) = raw_str.split_once("\r\n\r\n") else {
-        return Err(LatticeError::ExecutionFailed {
-            tool_id: "http".into(),
-            message: "malformed HTTP response (missing header separator)".into(),
-        });
-    };
-
-    if headers
-        .to_ascii_lowercase()
-        .contains("transfer-encoding: chunked")
-    {
-        decode_chunked(body_part)
-    } else {
-        Ok(body_part.to_string())
-    }
-}
-
-fn decode_chunked(input: &str) -> Result<String> {
-    let mut out = String::new();
-    let mut rest = input;
-    while let Some((size_line, after_size)) = rest.split_once("\r\n") {
-        let size_hex = size_line.split(';').next().unwrap_or("").trim();
-        let size = usize::from_str_radix(size_hex, 16).unwrap_or(0);
-        if size == 0 {
-            break;
-        }
-        if after_size.len() < size {
-            out.push_str(after_size);
-            break;
-        }
-        out.push_str(&after_size[..size]);
-        rest = after_size[size..].trim_start_matches("\r\n");
-    }
-    Ok(out)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

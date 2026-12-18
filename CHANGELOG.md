@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.0.3] - 2026-12-18
+
+### Added — Live MCP (`stdio` & Streamable HTTP SSE) + Proxy-Free UTCP Adapters & Autonomous 1.2B SLM Bug-Fix Loop
+- **Shared Zero-Dependency HTTP/1.1 Transport (`src/http_client.rs`):**
+  - Reusable pure-`std` `TcpStream` HTTP/1.1 client with coalesced single-buffer writes, chunked decoding, RFC 3986 percent-encoding, and `text/event-stream` (SSE) `data:` frame extraction; deduplicated `src/live_eval.rs` HTTP client onto it.
+- **Native MCP `2025-03-26` Protocol Client & Built-In Demo Server (`src/mcp.rs`):**
+  - `McpStdioClient`: real OS subprocess newline-delimited JSON-RPC 2.0 client supporting `initialize` + `notifications/initialized`, cursor-paginated `tools/list`, `tools/call`, and clean `Drop` teardown.
+  - `McpStreamableHttpClient`: stateless Streamable HTTP (`POST /mcp`) client handling `Mcp-Session-Id` persistence and both `application/json` and `text/event-stream` (SSE) responses.
+  - Full JSON Schema (`inputSchema`) & MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) → `ToolDescriptor` mapper plus optional `_meta.tool_lattice` precondition/effect metadata.
+  - Unified zero-trust `sync_descriptors_into_lattice`: runs 3-stage `MCP-Guard` scanning + cryptographic `ETDI` SHA-256 rug-pull drift quarantine on every live refresh.
+  - Built-in real OS `tool-lattice mcp-serve-stdio <WS> [--rug-pull-after=N]` subprocess server for reproducible live testing.
+- **Proxy-Free UTCP Loader & Direct Executor (`src/utcp.rs`):**
+  - Parses UTCP JSON manuals (`parse_utcp_manual_json`, `fetch_utcp_manual_http`), enforces `MCP-Guard` + `ETDI` SHA-256 pinning on sync, and executes `http` (with `{param}` URL template substitution + percent-encoding) and `cli` (shell-injection-free `Command::args`) tools directly with zero middleman proxy hop.
+- **Live Multi-Protocol Benchmark & Autonomous 1.2B SLM MCP Agent (`src/protocol_eval.rs`, `tests/mcp_and_utcp.rs`, `justfile`):**
+  - `just eval-protocols`: live 50-call wire benchmark across real OS `stdio` MCP pipes (**0.043 ms P50**), Streamable HTTP MCP SSE (**0.083 ms P50**, `Mcp-Session-Id` verified), and Proxy-Free UTCP Direct HTTP (**0.055 ms P50 — 1.50× faster than MCP HTTP SSE**), while quarantining a live poisoned tool over stdio pipes AND catching & hiding a live mid-session stealth rug pull via SHA-256 drift.
+  - `just eval-mcp-agent`: live local **1.2B Q4_K_M SLM** (`mivi-lfm25-instruct-exact-bench:latest`) navigating **200+ tools** through `ToolLattice` over a real `stdio` MCP subprocess — autonomously reading buggy `src/calc.rs` (`134` tok), confirming `rustc --test` failure (`exit=101`), writing the fixed `a + b` patch (`483` tok), and verifying **`test test_add ... ok` (`exit=0`)** in 4 clean turns (**100.0% KV-cache hit rate**, poisoned tool quarantined pre-exposure, `.env` probe blocked before touching the MCP pipe).
+  - Expanded automated test suite from 35 → **43 passing tests** (`just ci` = 0 warnings, 43/43 tests + offline benchmarks + live local `eval-protocols` all green).
+
+---
+
 ## [0.0.2] - 2026-12-18
 
 ### Added — Real-World Live SLM Harness, Ready-Frontier Gating, Polyglot Wire & Forge/Just Toolchain

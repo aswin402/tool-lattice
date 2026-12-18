@@ -8,6 +8,8 @@ use tool_lattice::harness::ToolLattice;
 use tool_lattice::live_eval::{
     run_live_model_eval, run_live_model_eval_regimes, run_real_workspace_eval, LiveRegime,
 };
+use tool_lattice::mcp::run_mcp_stdio_demo_server;
+use tool_lattice::protocol_eval::{run_live_mcp_agent_bugfix, run_live_protocol_benchmark};
 use tool_lattice::types::{ContextBudget, WorldState};
 
 fn main() {
@@ -50,6 +52,37 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        "mcp-serve-stdio" => {
+            let ws = args.get(2).map(String::as_str).unwrap_or("/tmp");
+            let rug_pull_after = args.iter().skip(3).find_map(|a| {
+                a.strip_prefix("--rug-pull-after=")
+                    .and_then(|v| v.parse::<usize>().ok())
+            });
+            if let Err(e) = run_mcp_stdio_demo_server(ws, rug_pull_after) {
+                eprintln!("mcp-serve-stdio error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-protocols" => print_protocol_benchmark(),
+        "eval-mcp-agent" => {
+            let model = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("mivi-lfm25-instruct-exact-bench:latest");
+            let host = args.get(3).map(String::as_str).unwrap_or("127.0.0.1:11434");
+            match run_live_mcp_agent_bugfix(model, host) {
+                Ok(passed) => {
+                    if !passed {
+                        eprintln!("eval-mcp-agent finished without passing test_add");
+                        std::process::exit(1);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("eval-mcp-agent error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "all" => {
             print_ablation(500);
             println!();
@@ -59,7 +92,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST]]"
+                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
             );
         }
     }
@@ -252,6 +285,59 @@ fn print_live_eval(model: &str, host: &str, mode: &str) {
         }
         Err(e) => {
             eprintln!("Live evaluation failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn print_protocol_benchmark() {
+    match run_live_protocol_benchmark() {
+        Ok(rep) => {
+            println!("=========================================================================================================");
+            println!(" REAL-WORLD LIVE PROTOCOL BENCHMARK (MCP stdio + MCP Streamable HTTP SSE + Proxy-Free UTCP Direct)");
+            println!("=========================================================================================================");
+            println!(
+                "  MCP stdio child process : registered={} | poisoned_quarantined={} | live_rug_pull_quarantined={} | hidden_from_planner={}",
+                rep.stdio_registered,
+                rep.stdio_poisoned_blocked,
+                rep.stdio_rug_pull_blocked,
+                rep.rug_pull_hidden_from_planner
+            );
+            println!(
+                "  MCP Streamable HTTP SSE : registered={} | session_id={:?}",
+                rep.http_mcp_registered, rep.http_mcp_session_id
+            );
+            println!(
+                "  UTCP Direct HTTP        : registered={} (proxy-free REST execution)",
+                rep.utcp_registered
+            );
+            println!("\n  Live 50-Call Wire Round-Trip Latency (real OS pipes & loopback TCP):");
+            println!(
+                "  {:<32} | {:>10} | {:>10}",
+                "Transport", "P50 (ms)", "P99 (ms)"
+            );
+            println!("  {}", "-".repeat(58));
+            println!(
+                "  {:<32} | {:>10.3} | {:>10.3}",
+                "1. MCP stdio (OS pipes, JSON-RPC)", rep.mcp_stdio_p50_ms, rep.mcp_stdio_p99_ms
+            );
+            println!(
+                "  {:<32} | {:>10.3} | {:>10.3}",
+                "2. MCP Streamable HTTP (SSE)", rep.mcp_http_sse_p50_ms, rep.mcp_http_sse_p99_ms
+            );
+            println!(
+                "  {:<32} | {:>10.3} | {:>10.3}",
+                "3. UTCP Direct HTTP (no proxy)", rep.utcp_direct_p50_ms, rep.utcp_direct_p99_ms
+            );
+            if rep.utcp_direct_p50_ms > 0.0 {
+                println!(
+                    "\n  Direct UTCP vs. MCP Streamable HTTP SSE P50 ratio: {:.2}x",
+                    rep.mcp_http_sse_p50_ms / rep.utcp_direct_p50_ms
+                );
+            }
+        }
+        Err(e) => {
+            eprintln!("eval-protocols error: {e}");
             std::process::exit(1);
         }
     }

@@ -102,9 +102,13 @@ PREREQUISITE ORDER:
 | `src/goldilocks.rs` | Clause-aware Jevons-invariant submodular optimizer + Dynamic Ready-Frontier Gating `F*(S*, W)` |
 | `src/compiler.rs` | Deterministic TSCG frontier compiler, Universal Polyglot Call Parser, unambiguous bare-name resolver, safety-stratified canonicalizer |
 | `src/json_parse.rs` | Zero-dependency strict RFC 8259 & lenient SLM JSON parser (regex escapes, trailing commas) |
+| `src/http_client.rs` | Zero-dependency pure-Rust HTTP/1.1 client (`TcpStream`, single-buffer writes, chunked, SSE `data:` frame extraction, RFC 3986 percent-encoding) |
+| `src/mcp.rs` | Native MCP `2025-03-26` client (`McpStdioClient` + `McpStreamableHttpClient` JSON/SSE), schema/annotation converter, zero-trust `sync_descriptors_into_lattice`, built-in `mcp-serve-stdio` server |
+| `src/utcp.rs` | Proxy-free UTCP JSON manual loader (`/.well-known/utcp`) & direct HTTP/CLI executor (`UtcpExecutor`) |
 | `src/wire.rs` | Plane-0 `WireCommitment`, Plane-1 append-only `SessionEventLog`, `surfaceOp`, directional truncation |
 | `src/security.rs` | 3-stage `MCP-Guard` poisoning scanner, IFC taint + opaque `$ref_N` handles, `Progent` monotonic policy |
 | `src/scheduler.rs` | `RwLock` lock-partitioned parallel-read / exclusive-write batch scheduler |
 | `src/harness.rs` | Unified `ToolLattice` facade combining all 6 layers |
 | `src/bench.rs` | Reproducible 7-variant offline ablation suite, 60→2,500-tool scaling benchmark, 10-attack security suite |
-| `src/live_eval.rs` | Pure `std::net::TcpStream` HTTP/1.1 live Ollama/OpenAI 5-regime SLM/LLM benchmark (`eval-live`) + real OS workspace evaluator (`eval-workspace`) |
+| `src/live_eval.rs` | Live Ollama/OpenAI 5-regime SLM/LLM benchmark (`eval-live`) + real OS workspace evaluator (`eval-workspace`) |
+| `src/protocol_eval.rs` | Multi-protocol live benchmark (`eval-protocols`: MCP `stdio` + Streamable HTTP SSE + UTCP Direct + live rug-pull test) & 4-turn autonomous live SLM MCP bug-fix loop (`eval-mcp-agent`) |

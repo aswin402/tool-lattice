@@ -25,7 +25,9 @@
     "test": "just test",
     "lint": "just lint",
     "bench": "just bench",
-    "eval-live": "just eval-live"
+    "eval-live": "just eval-live",
+    "eval-protocols": "just eval-protocols",
+    "eval-mcp-agent": "just eval-mcp-agent"
   },
   "sources": {
     "directories": [

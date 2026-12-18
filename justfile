@@ -73,6 +73,14 @@ eval-live-lattice MODEL=default_model HOST=default_host:
 eval-workspace MODEL=default_model HOST=default_host:
     forge run --release --manifest-path {{manifest}} -- eval-workspace "{{MODEL}}" "{{HOST}}"
 
+# REAL-WORLD TEST C: Live MCP stdio + Streamable HTTP (SSE) + Proxy-Free UTCP benchmark & rug-pull defense
+eval-protocols:
+    forge run --release --manifest-path {{manifest}} -- eval-protocols
+
+# REAL-WORLD TEST D: Live 1.2B SLM autonomously fixing a real Rust bug over a real stdio MCP subprocess
+eval-mcp-agent MODEL=default_model HOST=default_host:
+    forge run --release --manifest-path {{manifest}} -- eval-mcp-agent "{{MODEL}}" "{{HOST}}"
+
 # Inspect release binary size breakdown via Forge
 size:
     cd tool-lattice && forge size --release --bin tool-lattice
@@ -81,5 +89,5 @@ size:
 timings:
     cd tool-lattice && forge timings --release
 
-# Full local CI gate (lint + fast tests + release benchmarks)
-ci: lint test bench
+# Full local CI gate (lint + fast tests + release benchmarks + live local MCP/UTCP protocol checks)
+ci: lint test bench eval-protocols

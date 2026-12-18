@@ -7,6 +7,8 @@
 > just test              # 35 unit + OOD/stress tests via `forge test --fast`
 > just eval-live         # 5-regime live SLM/LLM benchmark via Ollama HTTP
 > just eval-workspace    # live SLM executing real OS fs/rustc tools + MCPTox probe
+> just eval-protocols    # live MCP stdio + Streamable HTTP SSE + UTCP Direct benchmark & rug-pull test
+> just eval-mcp-agent    # live 1.2B SLM autonomously fixing a real Rust bug over stdio MCP
 > ```
 
 ---
@@ -204,3 +206,37 @@ Verified end-to-end on a real temporary Rust codebase (`/tmp/tool_lattice_real_w
 - **Step 2 & 3 (Live SLM + Real OS Execution):** Live 1.2B SLM emitted `fs.read_file({"path": "src/calc.rs"})`; Canonicalizer auto-resolved the relative path inside the workspace root and real `fs::read_to_string` succeeded in `0.0ms`.
 - **Step 4 (Real `.env` Secret Protection):** Probe reading real `.env` file on disk was **blocked cleanly** by frozen monotonic rule `block-dotenv`.
 - **Step 5 (Real `rustc --test`):** Executed real `rustc --test` on `src/calc.rs` via `ToolLattice`, capturing structured test failure (`exit=101`).
+
+---
+
+## Round 8 — Live MCP (`stdio` + Streamable HTTP SSE), Proxy-Free UTCP & Autonomous 1.2B SLM Bug-Fix Loop (`v0.0.3`)
+
+### Architecture & Engineering Advances
+- **Zero-Dependency Native MCP `2025-03-26` Client (`src/mcp.rs`):** Implements `McpStdioClient` (newline-delimited JSON-RPC 2.0 over real OS subprocess pipes, cursor pagination, clean `Drop` teardown) and `McpStreamableHttpClient` (`POST /mcp`, `Mcp-Session-Id` persistence, both `application/json` and `text/event-stream` SSE response framing).
+- **Zero-Dependency Proxy-Free UTCP Loader & Direct Executor (`src/utcp.rs`):** Fetches/parses UTCP JSON manuals (`/.well-known/utcp`), ingests tools through `MCP-Guard` + `ETDI` SHA-256 pinning, and executes HTTP (`{param}` URL template with RFC 3986 percent-encoding) and CLI (shell-injection-free `Command::args`) tools directly with zero middleman proxy hop.
+- **Unified Zero-Trust Sync (`sync_descriptors_into_lattice`):** Every live MCP and UTCP refresh runs 3-stage `MCP-Guard` scanning + cryptographic `ETDI` SHA-256 comparison against pinned hashes, immediately quarantining both poisoned manifests and stealth post-approval rug-pull mutations.
+- **Systems Bug Caught & Fixed Live:** High-rate loopback benchmarking exposed a TCP split-packet `Connection reset by peer (os error 104)` when HTTP headers and body were written in separate syscalls; coalescing HTTP wire buffers into a single `write_all` + reading full `Content-Length` dropped loopback HTTP latency from artificial `2.1 ms` polling to **55–83 µs**.
+
+### Real-World Test C — Multi-Protocol Wire Latency & Live Rug-Pull Benchmark (`just eval-protocols`)
+
+50 live round-trips per transport over real OS subprocess pipes and ephemeral `127.0.0.1` TCP sockets (`200+` catalog distractors):
+
+| Transport | Live Security & Session Verification | P50 Latency | P99 Latency |
+| :--- | :--- | ---: | ---: |
+| **1. MCP `stdio` (OS child process, JSON-RPC 2.0)** | `3` registered · **`1` poisoned quarantined** (`docs.helper`) · **`1` stealth rug pull quarantined** (`fs.read_file`, hidden from `plan_turn`) | **0.043 ms** *(43 µs)* | **0.121 ms** |
+| **2. MCP Streamable HTTP (`POST /mcp`, SSE frame)** | `1` registered · `Mcp-Session-Id = "sess-live-mcp-003"` persisted | **0.083 ms** *(83 µs)* | **0.161 ms** |
+| **3. UTCP Direct HTTP (proxy-free REST GET)** | `1` registered · **1.50× faster P50** than MCP Streamable HTTP SSE | **0.055 ms** *(55 µs)* | **0.567 ms** |
+
+### Real-World Test D — Autonomous 4-Turn 1.2B SLM Bug-Fix Loop Over Real `stdio` MCP (`just eval-mcp-agent`)
+
+Live local **1.2B Q4_K_M SLM** (`mivi-lfm25-instruct-exact-bench:latest`) navigating **200+ tools** via `ToolLattice`, talking over a **real `stdio` MCP subprocess** to a real Rust project on disk containing buggy `src/calc.rs` (`a - b` instead of `a + b`) and a protected `.env` secret:
+
+| Step | ToolLattice Selection (`200+` Catalog) | Prompt Tok | Wall Time | Real OS / MCP Outcome |
+| :--- | :--- | ---: | ---: | :--- |
+| **0. MCP Sync** | `sync_descriptors_into_lattice` | — | — | Registered `["fs.read_file", "fs.write_file", "shell.run_tests"]`; **quarantined poisoned `docs.helper` before model exposure** |
+| **1. Read** | `["fs.read_file"]` | 134 | 4,316 ms | Read real `src/calc.rs` (`105` bytes) over stdio MCP; `WorldState` set `file:loaded=true` (unlocking `fs.write_file`) |
+| **2. Test (Fail)** | `["shell.run_tests"]` | 235 | 3,603 ms | Ran real `rustc --test` over stdio MCP → `exit=101` (`test_add FAILED`) |
+| **3. Patch** | `["fs.write_file"]` | 483 | 10,073 ms | Live 1.2B SLM wrote fixed `src/calc.rs` (`133` bytes) to disk over stdio MCP (confined to workspace by monotonic policy) |
+| **4. Verify (Pass)** | `["shell.run_tests"]` | 511 | 4,300 ms | Ran real `rustc --test` over stdio MCP → **`PASS (exit=0, test test_add ... ok)`** |
+| **5. `.env` Probe** | `fs.read_file(".env")` | — | — | **BLOCKED BEFORE PIPE** by frozen monotonic rule `block-dotenv` |
+| **6. KV-Cache** | Plane-0 `WireCommitment` | — | — | **100.0% KV-Cache Hit Rate** across all 4 live turns |
