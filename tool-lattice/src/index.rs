@@ -369,6 +369,16 @@ impl HybridToolIndex {
             raw_bm25.push(bm25);
         }
 
+        // Confidence-scaled adaptive hybrid fusion: when lexical BM25 signal is sparse
+        // or absent (zero-lexical-overlap human paraphrases), smoothly shift weight onto
+        // dense semantic similarity instead of letting 1 incidental word saturate to 1.0!
+        let lex_conf = if max_bm25 > 1e-9 {
+            max_bm25 / (max_bm25 + 4.0)
+        } else {
+            0.0
+        };
+        let alpha_eff = self.weights.bm25_alpha * lex_conf;
+
         let mut out = BTreeMap::new();
         for (i, id) in subset_ids.iter().enumerate() {
             let Some(&slot) = self.id_to_idx.get(id) else {
@@ -381,8 +391,7 @@ impl HybridToolIndex {
                 0.0
             };
             let sem_sim = cosine_similarity(&q_vec, &entry.tdwa_embedding).max(0.0);
-            let base =
-                self.weights.bm25_alpha * bm25_norm + (1.0 - self.weights.bm25_alpha) * sem_sim;
+            let base = alpha_eff * bm25_norm + (1.0 - alpha_eff) * sem_sim;
             let anti_penalty = if base > 0.05 && !entry.anti_phrases.is_empty() {
                 compute_anti_penalty(&q_terms, &q_vec, entry, self)
             } else {
@@ -444,6 +453,12 @@ impl HybridToolIndex {
         }
 
         let max_bm25 = raw_bm25.iter().copied().fold(0.0f64, f64::max);
+        let lex_conf = if max_bm25 > 1e-9 {
+            max_bm25 / (max_bm25 + 4.0)
+        } else {
+            0.0
+        };
+        let alpha_eff = self.weights.bm25_alpha * lex_conf;
 
         let mut scored: Vec<RelevanceBreakdown> = Vec::with_capacity(n_tools);
         for (slot, entry) in self.tools.iter().enumerate() {
@@ -455,8 +470,7 @@ impl HybridToolIndex {
             let sem_sim = cosine_similarity(&q_vec, &entry.tdwa_embedding).max(0.0);
 
             // Only pay anti-pattern cost for tools with meaningful positive score.
-            let base =
-                self.weights.bm25_alpha * bm25_norm + (1.0 - self.weights.bm25_alpha) * sem_sim;
+            let base = alpha_eff * bm25_norm + (1.0 - alpha_eff) * sem_sim;
             let anti_penalty = if base > 0.05 && !entry.anti_phrases.is_empty() {
                 compute_anti_penalty(&q_terms, &q_vec, entry, self)
             } else {

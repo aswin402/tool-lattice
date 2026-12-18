@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{LatticeError, Result};
-use crate::index::{tokenize_query_terms, SemanticEmbedder, EMBED_DIM};
+use crate::index::{tokenize_query_terms, SemanticEmbedder};
 use crate::json_parse::parse_json;
 use crate::types::JsonValue;
 
@@ -59,7 +59,8 @@ impl Default for OnlineToolAligner {
 impl OnlineToolAligner {
     pub fn new() -> Self {
         Self {
-            metric_weights: vec![1.0; EMBED_DIM],
+            // Sized lazily on first trace so any embedder dimension (128, 256, 768, 1024+) works seamlessly.
+            metric_weights: Vec::new(),
             prototypes: BTreeMap::new(),
             token_aliases: BTreeMap::new(),
             total_updates: 0,
@@ -71,6 +72,12 @@ impl OnlineToolAligner {
 
     pub fn is_empty(&self) -> bool {
         self.total_updates == 0
+    }
+
+    fn ensure_dim(&mut self, dim: usize) {
+        if dim > 0 && self.metric_weights.len() != dim {
+            self.metric_weights = vec![1.0; dim];
+        }
     }
 
     /// Records a real execution trace `(query, tool_id, success, hard_negatives)` and
@@ -88,6 +95,7 @@ impl OnlineToolAligner {
             return;
         }
         let q_vec = embedder.embed(&q_terms.join(" "));
+        self.ensure_dim(q_vec.len());
         self.total_updates += 1;
 
         // 1. Update positive/negative tool prototype centroid + margin bias.
@@ -407,7 +415,7 @@ impl OnlineToolAligner {
 
         if let Some(JsonValue::Array(mw)) = root.get("metric_weights") {
             let vec: Vec<f64> = mw.iter().filter_map(JsonValue::as_f64).collect();
-            if vec.len() == EMBED_DIM {
+            if !vec.is_empty() {
                 aligner.metric_weights = vec;
             }
         }
@@ -420,7 +428,10 @@ impl OnlineToolAligner {
                         }
                         _ => Vec::new(),
                     };
-                    if centroid.len() == EMBED_DIM {
+                    if !centroid.is_empty() {
+                        if aligner.metric_weights.is_empty() {
+                            aligner.metric_weights = vec![1.0; centroid.len()];
+                        }
                         aligner.prototypes.insert(
                             id.clone(),
                             ToolPrototype {

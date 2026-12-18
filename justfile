@@ -97,6 +97,23 @@ eval-codemode-live MODEL=default_model HOST=default_host:
 eval-ffi: build-release
     python3 tool-lattice/examples/python_ctypes_demo.py
 
+# REAL-WORLD TEST I: Pluggable embedder head-to-head (`SubwordHash` 128-D vs `SemanticConcept` 256-D + state persistence)
+eval-embedders:
+    forge run --release --manifest-path {{manifest}} -- eval-embedders
+
+# REAL-WORLD TEST J: Live 1.2B SLM on 6 brutal Zero-Lexical-Overlap Human Paraphrase tasks out of 500 tools
+eval-live-paraphrase MODEL=default_model HOST=default_host:
+    forge run --release --manifest-path {{manifest}} -- eval-live-paraphrase "{{MODEL}}" "{{HOST}}"
+
+# Cross-compile core library (17 zero-dep modules) to real `wasm32-unknown-unknown` & `wasm32-wasip2` artifacts
+build-wasm:
+    mkdir -p tool-lattice/target/wasm32-unknown-unknown/release tool-lattice/target/wasm32-wasip2/release
+    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type rlib --target wasm32-unknown-unknown -C opt-level=3 -C panic=abort -D warnings tool-lattice/src/lib.rs --out-dir tool-lattice/target/wasm32-unknown-unknown/release
+    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type cdylib --target wasm32-unknown-unknown -C opt-level=3 -C lto=thin -C panic=abort -D warnings tool-lattice/src/lib.rs -o tool-lattice/target/wasm32-unknown-unknown/release/tool_lattice.wasm
+    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type rlib --target wasm32-wasip2 -C opt-level=3 -C panic=abort -D warnings tool-lattice/src/lib.rs --out-dir tool-lattice/target/wasm32-wasip2/release
+    rustc +stable --edition 2021 --crate-name tool_lattice --crate-type cdylib --target wasm32-wasip2 -C opt-level=3 -C lto=thin -C panic=abort -D warnings tool-lattice/src/lib.rs -o tool-lattice/target/wasm32-wasip2/release/tool_lattice.wasm
+    ls -lh tool-lattice/target/wasm32-unknown-unknown/release/tool_lattice.wasm tool-lattice/target/wasm32-wasip2/release/tool_lattice.wasm
+
 # Inspect release binary size breakdown via Forge
 size:
     cd tool-lattice && forge size --release --bin tool-lattice
@@ -105,5 +122,5 @@ size:
 timings:
     cd tool-lattice && forge timings --release
 
-# Full local CI gate (lint + fast tests + offline benchmarks + live local MCP/UTCP + online + codemode + Python FFI)
-ci: lint test bench eval-protocols eval-online eval-codemode eval-ffi
+# Full local CI gate (lint + fast tests + offline benchmarks + MCP/UTCP + online + codemode + embedders + Python FFI + WASM)
+ci: lint test bench eval-protocols eval-online eval-codemode eval-embedders eval-ffi build-wasm

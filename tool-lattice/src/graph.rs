@@ -6,6 +6,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::error::{LatticeError, Result};
+use crate::types::JsonValue;
+
 #[derive(Debug, Clone, Copy)]
 pub struct ToolHealthStats {
     pub alpha: f64,
@@ -140,6 +143,79 @@ impl ToolTransitionGraph {
         });
         out.truncate(k);
         out
+    }
+
+    /// Serializes learned Markov transition weights and Bayesian health posteriors
+    /// into a deterministic `JsonValue` for cross-session persistence.
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut root = BTreeMap::new();
+
+        let mut edges_arr = Vec::with_capacity(self.edges.len());
+        for ((from, to), &w) in &self.edges {
+            let mut eo = BTreeMap::new();
+            eo.insert("from".into(), JsonValue::Str(from.clone()));
+            eo.insert("to".into(), JsonValue::Str(to.clone()));
+            eo.insert("weight".into(), JsonValue::Float((w * 10_000.0).round() / 10_000.0));
+            edges_arr.push(JsonValue::Object(eo));
+        }
+        root.insert("edges".into(), JsonValue::Array(edges_arr));
+
+        let mut health_obj = BTreeMap::new();
+        for (id, st) in &self.health {
+            let mut ho = BTreeMap::new();
+            ho.insert("alpha".into(), JsonValue::Float(st.alpha));
+            ho.insert("beta".into(), JsonValue::Float(st.beta));
+            ho.insert(
+                "consecutive_failures".into(),
+                JsonValue::Int(st.consecutive_failures as i64),
+            );
+            health_obj.insert(id.clone(), JsonValue::Object(ho));
+        }
+        root.insert("health".into(), JsonValue::Object(health_obj));
+        JsonValue::Object(root)
+    }
+
+    /// Restores a previously serialized `ToolTransitionGraph` from `JsonValue`.
+    pub fn from_json_value(val: &JsonValue) -> Result<Self> {
+        let root = val.as_object().ok_or_else(|| LatticeError::InvalidConfig {
+            message: "expected JSON object for ToolTransitionGraph".into(),
+        })?;
+        let mut g = Self::new();
+        if let Some(JsonValue::Array(edges)) = root.get("edges") {
+            for item in edges {
+                if let Some(eo) = item.as_object() {
+                    if let (Some(f), Some(t), Some(w)) = (
+                        eo.get("from").and_then(JsonValue::as_str),
+                        eo.get("to").and_then(JsonValue::as_str),
+                        eo.get("weight").and_then(JsonValue::as_f64),
+                    ) {
+                        g.edges.insert((f.to_string(), t.to_string()), w);
+                    }
+                }
+            }
+        }
+        if let Some(health) = root.get("health").and_then(JsonValue::as_object) {
+            for (id, hval) in health {
+                if let Some(ho) = hval.as_object() {
+                    let alpha = ho.get("alpha").and_then(JsonValue::as_f64).unwrap_or(3.0);
+                    let beta = ho.get("beta").and_then(JsonValue::as_f64).unwrap_or(0.5);
+                    let cf = ho
+                        .get("consecutive_failures")
+                        .and_then(JsonValue::as_i64)
+                        .unwrap_or(0)
+                        .max(0) as u32;
+                    g.health.insert(
+                        id.clone(),
+                        ToolHealthStats {
+                            alpha,
+                            beta,
+                            consecutive_failures: cf,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(g)
     }
 }
 

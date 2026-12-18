@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.0.5] - 2026-12-18
+
+### Added — Pluggable Semantic/Neural Embedders, Confidence-Scaled Hybrid Fusion, Unified State Persistence & Real `wasm32`/`wasip2` Builds
+- **Confidence-Scaled Adaptive Hybrid Fusion (`src/index.rs`):**
+  - Replaced rigid BM25 blending with confidence-scaled $\text{lex\_conf} = \frac{\text{BM25}_{\max}}{\text{BM25}_{\max} + 4.0}$, lifting the default 128-D `SubwordHashEmbedder` on the 18-scenario 500-tool offline suite to **literal `100.0%` Recall / `100.0%` Precision / `100.0%` F1 / `0.0%` Trap** while enabling clean handover to dense semantic similarity on zero-overlap human paraphrases.
+- **Pluggable Embedders & Dynamic-Dimension Online Alignment (`src/embedders.rs`, `src/online_learning.rs`, `src/harness.rs`):**
+  - **`SemanticConceptEmbedder` (256-D, zero-dep, WASM-native):** Independently L2-normalized char-3/4-gram subword subspace (`0.78`) + 20 orthogonal domain concept clusters (`0.62`), lifting 10-scenario zero-overlap paraphrase F1 from `74.2% → 93.3%` (**+19.2 pp**) at `0.0%` traps and `880 µs` P50.
+  - **`OllamaNeuralEmbedder` (native, cached HTTP `/api/embed` + `/api/embeddings`):** Thread-safe `RwLock` vector cache, L2 normalization, and automatic graceful fallback to `SemanticConceptEmbedder`.
+  - Upgraded `OnlineToolAligner` to dynamically adopt any embedder vector dimension (`128`, `256`, `768`, `1024+`) and added `ToolLattice::with_embedder(...)`.
+- **Unified Learned-State Persistence & C-ABI Export (`src/graph.rs`, `src/harness.rs`, `src/ffi.rs`, `include/tool_lattice.h`, `examples/python_ctypes_demo.py`):**
+  - Added `ToolTransitionGraph::to_json_value` / `from_json_value` and unified `ToolLattice::export_learned_state_json` / `import_learned_state_json` saving both `OnlineToolAligner` and `ToolTransitionGraph` (Markov edges + Bayesian circuit-breaker posteriors) in one deterministic JSON document.
+  - Exported `tl_export_state_json` and `tl_import_state_json` over the C ABI and verified full Save → Destroy → Fresh Engine → Restore → Instant Recall round-trip live from Python 3 `ctypes` (`1,966` bytes, `0.198 ms`).
+- **True `wasm32-unknown-unknown` & `wasm32-wasip2` Portability (`src/lib.rs`, `src/scheduler.rs`, `src/codemode.rs`, `justfile`):**
+  - Added WASM-safe monotonic timer shims, single-threaded deterministic scheduler fallback, and clean `#[cfg(not(target_arch = "wasm32"))]` module gating.
+  - `just build-wasm` compiles all 17 zero-dependency core modules with `-D warnings` into **`87 KB` `wasm32-unknown-unknown`** and **`312 KB` `wasm32-wasip2`** artifacts (`rlib` + `cdylib`).
+- **Live 1.2B SLM Zero-Overlap Paraphrase Head-to-Head (`src/embedder_eval.rs`, `just eval-embedders`, `just eval-live-paraphrase`):**
+  - On 6 messy zero-lexical-overlap human prompts out of 500 tools, **`ToolLattice + SemanticConcept (256-D)`** hit **`100.0%` Done (6/6)** and **`83.3%` Turn-1** at **`402` avg prompt tokens** and **`3,287 ms`**, vs. `NaiveTopK-10` (**`50.0%` Done / `33.3%` Turn-1 / `3,231` tok / `21,226 ms`** — **2× completion, 8.0× fewer tokens, 6.5× faster**) and `ToolLattice + SubwordHash (128-D)` (**`66.7%` Done / `66.7%` Turn-1 / `8,054 ms`**).
+- **Test & CI Coverage:** Expanded test suite to **49/49 passing tests**; `just ci` verifies lint + 49 tests + offline benchmarks + live MCP/UTCP + online alignment + Code-Mode VM + embedder head-to-head + Python FFI persistence + real WASM32/WASI P2 builds with 0 warnings.
+
+---
+
 ## [0.0.4] - 2026-12-18
 
 ### Added — Online Metric-Learning Alignment, IFC-Tracked `lattice.exec` Code-Mode VM & Stable C-ABI FFI

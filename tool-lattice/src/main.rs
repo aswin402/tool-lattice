@@ -4,6 +4,9 @@ use tool_lattice::bench::{
     build_benchmark_scenarios, build_realistic_catalog, run_ablation_suite, run_scale_benchmark,
     run_security_and_scheduler_benchmark,
 };
+use tool_lattice::embedder_eval::{
+    run_embedder_comparison_benchmark, run_live_paraphrase_slm_eval,
+};
 use tool_lattice::harness::ToolLattice;
 use tool_lattice::live_eval::{
     run_live_model_eval, run_live_model_eval_regimes, run_real_workspace_eval, LiveRegime,
@@ -79,6 +82,25 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        "eval-embedders" => {
+            let host = args.get(2).map(String::as_str);
+            let model = args.get(3).map(String::as_str);
+            if let Err(e) = run_embedder_comparison_benchmark(host, model) {
+                eprintln!("eval-embedders error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-live-paraphrase" => {
+            let model = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("mivi-lfm25-instruct-exact-bench:latest");
+            let host = args.get(3).map(String::as_str).unwrap_or("127.0.0.1:11434");
+            if let Err(e) = run_live_paraphrase_slm_eval(model, host) {
+                eprintln!("eval-live-paraphrase error: {e}");
+                std::process::exit(1);
+            }
+        }
         "eval-codemode-live" => {
             let model = args
                 .get(2)
@@ -125,7 +147,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | eval-online | eval-codemode | eval-codemode-live [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
+                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | eval-online | eval-codemode | eval-codemode-live [MODEL] [HOST] | eval-embedders [HOST] [MODEL] | eval-live-paraphrase [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
             );
         }
     }

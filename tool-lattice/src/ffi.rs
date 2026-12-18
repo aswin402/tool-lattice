@@ -24,7 +24,7 @@ pub struct TlEngine {
     inner: ToolLattice,
 }
 
-static VERSION_CSTR: &[u8] = b"0.0.4\0";
+static VERSION_CSTR: &[u8] = b"0.0.5\0";
 
 /// Returns a static NUL-terminated crate version string (do NOT free).
 #[no_mangle]
@@ -283,6 +283,51 @@ pub unsafe extern "C" fn tl_record_feedback(
         eng.inner
             .record_selection_feedback(q_str, t_str, success, &neg_refs);
         0
+    }));
+    res.unwrap_or(-1)
+}
+
+/// Exports all learned online state (`OnlineToolAligner` + `ToolTransitionGraph`)
+/// as a heap-allocated JSON snapshot string for cross-session persistence.
+/// Caller MUST free the returned string with `tl_string_free`.
+///
+/// # Safety
+/// `engine` must be a valid pointer returned by `tl_engine_new`.
+#[no_mangle]
+pub unsafe extern "C" fn tl_export_state_json(engine: *const TlEngine) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        if engine.is_null() {
+            return json_err("null engine pointer in tl_export_state_json");
+        }
+        let eng = &*engine;
+        eng.inner.export_learned_state_json()
+    }));
+    to_c_string(res.unwrap_or_else(|_| json_err("internal panic in tl_export_state_json")))
+}
+
+/// Imports a previously exported learned-state JSON snapshot into `engine`.
+/// Returns `0` on success, `-1` on invalid arguments or malformed JSON.
+///
+/// # Safety
+/// `engine` must be valid; `state_json` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn tl_import_state_json(
+    engine: *mut TlEngine,
+    state_json: *const c_char,
+) -> i32 {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        if engine.is_null() || state_json.is_null() {
+            return -1;
+        }
+        let Ok(raw) = CStr::from_ptr(state_json).to_str() else {
+            return -1;
+        };
+        let eng = &mut *engine;
+        if eng.inner.import_learned_state_json(raw).is_ok() {
+            0
+        } else {
+            -1
+        }
     }));
     res.unwrap_or(-1)
 }

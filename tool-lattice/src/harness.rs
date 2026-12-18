@@ -19,6 +19,7 @@ use crate::error::{LatticeError, Result};
 use crate::goldilocks::{GoldilocksConfig, GoldilocksOptimizer, ReadyFrontier, WorkingSetPlan};
 use crate::graph::ToolTransitionGraph;
 use crate::index::{FieldWeights, HybridToolIndex, SemanticEmbedder, SubwordHashEmbedder};
+use crate::json_parse::parse_json;
 use crate::logic::LogicEngine;
 use crate::online_learning::OnlineToolAligner;
 use crate::registry::{ToolFilter, ToolRegistry};
@@ -133,6 +134,43 @@ impl ToolLattice {
         self.prev_tool = None;
         self.prev_working_set.clear();
         commitment
+    }
+
+    /// Replaces the active `SemanticEmbedder` (e.g., `SemanticConceptEmbedder` or
+    /// `OllamaNeuralEmbedder`) and marks the hybrid index dirty for lazy rebuild.
+    pub fn with_embedder(mut self, embedder: Box<dyn SemanticEmbedder>) -> Self {
+        self.embedder = embedder;
+        self.index = None;
+        self
+    }
+
+    /// Exports all learned online state (`OnlineToolAligner` metric weights, centroids,
+    /// and lexical aliases + `ToolTransitionGraph` Markov edges and Bayesian circuit-breaker
+    /// posteriors) as one deterministic JSON document for cross-session persistence.
+    pub fn export_learned_state_json(&self) -> String {
+        let mut root = BTreeMap::new();
+        root.insert("schema_version".into(), JsonValue::Int(1));
+        if let Ok(aligner_val) = parse_json(&self.aligner.to_json()) {
+            root.insert("aligner".into(), aligner_val);
+        }
+        root.insert("graph".into(), self.graph.to_json_value());
+        JsonValue::Object(root).to_canonical_json()
+    }
+
+    /// Restores a previously exported learned-state snapshot (`OnlineToolAligner` +
+    /// `ToolTransitionGraph`) into this engine.
+    pub fn import_learned_state_json(&mut self, json: &str) -> Result<()> {
+        let parsed = parse_json(json)?;
+        let root = parsed.as_object().ok_or_else(|| LatticeError::InvalidConfig {
+            message: "learned state snapshot must be a JSON object".into(),
+        })?;
+        if let Some(aligner_val) = root.get("aligner") {
+            self.aligner = OnlineToolAligner::from_json(&aligner_val.to_canonical_json())?;
+        }
+        if let Some(graph_val) = root.get("graph") {
+            self.graph = ToolTransitionGraph::from_json_value(graph_val)?;
+        }
+        Ok(())
     }
 
     /// Records online execution feedback `(query, chosen_tool_id, success, hard_negatives)`

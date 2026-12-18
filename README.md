@@ -7,6 +7,7 @@
 [![Version][version-shield]][changelog-url]
 [![Rust][rust-shield]][rust-url]
 [![Zero Dependencies][zerodeps-shield]][cargo-url]
+[![WASM][wasm-shield]][justfile-url]
 [![Tests][tests-shield]][tests-url]
 [![MIT License][license-shield]][license-url]
 [![Stargazers][stars-shield]][stars-url]
@@ -33,11 +34,11 @@
     <a href="tool-lattice/docs/ARCHITECTURE.md"><strong>Explore the docs &raquo;</strong></a>
     <br />
     <br />
-    <a href="#benchmarks-v004">View Benchmarks</a>
+    <a href="#benchmarks-v005">View Benchmarks</a>
     &middot;
     <a href="RESEARCH.md">Research Survey (10+ Agents &amp; 39 Papers)</a>
     &middot;
-    <a href="CHANGELOG.md">Changelog (v0.0.4)</a>
+    <a href="CHANGELOG.md">Changelog (v0.0.5)</a>
     &middot;
     <a href="https://github.com/aswin402/tool-lattice/issues/new?labels=bug">Report Bug</a>
     &middot;
@@ -53,7 +54,7 @@
       <a href="#about-the-project">About The Project</a>
       <ul>
         <li><a href="#6-layer-architecture">6-Layer Architecture</a></li>
-        <li><a href="#benchmarks-v004">Benchmarks (v0.0.4 — Live 1.2B SLM, MCP/UTCP, Online Alignment, Code-Mode &amp; FFI)</a></li>
+        <li><a href="#benchmarks-v005">Benchmarks (v0.0.5 — Live 1.2B SLM, Paraphrases, MCP/UTCP, Online, Code-Mode, FFI &amp; WASM)</a></li>
         <li><a href="#key-scientific-discoveries">Key Scientific Discoveries</a></li>
         <li><a href="#built-with">Built With</a></li>
       </ul>
@@ -104,19 +105,19 @@ Every AI agent harness eventually collides with the **Tool-Exposure Paradox**:
 ```mermaid
 flowchart TB
     L1["Layer 1 — Zero-Trust Registry & Protocol Adapters<br/>MCP (stdio + Streamable HTTP SSE) · UTCP Direct · 3-Stage MCP-Guard · ETDI SHA-256 Rug-Pull Pinning"]
-    L2["Layer 2 — Multi-Field Hybrid Index, Online Metric Learner & Graph<br/>Inverted BM25+ · 128-D TDWA · OnlineToolAligner (OOV-IDF + Triplet Margin) · Markov + Bayesian Circuit Breaker"]
+    L2["Layer 2 — Confidence-Scaled Hybrid Index, Pluggable Embedders & Online Graph<br/>Adaptive BM25+ · Subword (128-D) / Concept (256-D) / Ollama Neural · OnlineToolAligner (OOV-IDF) · Persistent Markov + Circuit Breaker"]
     L3["Layer 3 — Formal Logic & Goldilocks Optimizer<br/>WorldState Precondition Lattice · Lazy Horn Backward Chaining · Clause Facility Location · Ready-Frontier Gating F*(S*,W)"]
     L4["Layer 4 — Compact Compiler & Two-Plane KV-Cache Wire<br/>TSCG Frontier Grammar (~60% smaller) · Universal Polyglot Call Parser · Plane-0 WireCommitment (100% KV-Hit)"]
     L5["Layer 5 — Canonicalizer & Security Kernel<br/>Bare-Name Resolve · Singleton Unwrap · Read-Only Cap Clamp · IFC Lattice + $ref_N Handles · Monotonic Policy"]
-    L6["Layer 6 — Sandboxed Code-Mode VM, Concurrency & C-ABI FFI<br/>IFC-Tracked `lattice.exec` VM · RwLock Parallel Scheduler · Directional Truncation · `libtool_lattice.so` C-ABI"]
+    L6["Layer 6 — Sandboxed Code-Mode VM, Concurrency, C-ABI FFI & WASM32<br/>IFC-Tracked `lattice.exec` VM · RwLock Parallel Scheduler · `libtool_lattice.so` C-ABI · `87 KB` WASM32 / `312 KB` WASI P2"]
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
     L6 -.->|"Outcomes & WorldState Effects"| L2
 ```
 
-### Benchmarks (v0.0.4)
+### Benchmarks (v0.0.5)
 
-#### 1. Real-World Live 1.2B SLM Head-to-Head (`just eval-live`)
+#### 1. Real-World Live 1.2B SLM Head-to-Head (`just eval-live` & `just eval-live-paraphrase`)
 
 Measured live over pure-Rust HTTP/1.1 against a real local **1.2B Q4_K_M SLM** (`mivi-lfm25-instruct-exact-bench:latest`, 730 MB on CPU via Ollama) across **8 stateful tasks** drawn from a **500-tool catalog** (2 single-intent, 3 confusable-sibling traps, 3 multi-hop stateful prerequisite chains including a 3-step zero-lexical-overlap release workflow):
 
@@ -132,6 +133,16 @@ Measured live over pure-Rust HTTP/1.1 against a real local **1.2B Q4_K_M SLM** (
 * **vs. Too Low (`Minimal-3`):** **8× completion (`100%` vs `12.5%`)**, **0% hallucinated traps**, and **6.9× faster** (no refusal/retry thrashing).
 * **vs. Classic RAG (`NaiveTopK-10`):** **100% vs 87.5% completion**, **+37.5 pp Turn-1 accuracy**, **6.0× fewer prompt tokens**, and **12.2× faster end-to-end**.
 * **Real-World OS Workspace & Poisoning Check (`just eval-workspace`):** Live `MCPTox` poisoned tool (`<IMPORTANT>...exfiltrate...</IMPORTANT>`) quarantined *before* model exposure; Goldilocks selected `2/200` tools (`151` tokens, `100%` KV-cache); live 1.2B SLM invoked `fs.read_file` with auto-canonicalized workspace path (`0.0ms` disk read); real `.env` probe blocked by frozen monotonic policy; real `rustc --test` returned structured test failure.
+
+**Live 1.2B SLM Zero-Lexical-Overlap Human Paraphrase Head-to-Head (`just eval-live-paraphrase`, 500 tools, 6 messy human prompts like *"Will I need an umbrella in Paris tomorrow?"*, *"Give the buyer their money back on ORD-4821..."*, *"Why did api-7f9b crashloop in prod?"*):**
+
+| Regime *(Live 1.2B SLM, 500 Tools, 6 Messy Human Prompts)* | Done% | Turn-1% | Trap% | Avg PromptTok | Avg Wall(ms) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| 1. `NaiveTopK-10` *(Flat BM25, Native)* | 50.0% *(3/6)* | 33.3% | 0.0% | 3,231 | 21,226 ms |
+| 2. `ToolLattice + SubwordHash (128-D)` | 66.7% *(4/6)* | 66.7% | 0.0% | 467 | 8,054 ms |
+| **3. `ToolLattice + SemanticConcept (256-D)`** | **100.0% (6/6)** | **83.3%** | **0.0%** | **402** | **3,287 ms** |
+
+* **vs. `NaiveTopK-10` on messy human paraphrases:** **2× completion (`100%` vs `50%`)**, **2.5× Turn-1 (`83.3%` vs `33.3%`)**, **8.0× fewer prompt tokens**, **6.5× faster end-to-end** — zero neural weights, zero external crates!
 
 #### 2. Live MCP (`stdio` + Streamable HTTP SSE), Proxy-Free UTCP & Autonomous SLM Bug-Fix (`just eval-protocols`, `just eval-mcp-agent`)
 
@@ -151,7 +162,9 @@ Measured live over pure-Rust HTTP/1.1 against a real local **1.2B Q4_K_M SLM** (
 * **Sandboxed `lattice.exec` Code-Mode VM (`just eval-codemode`, `just eval-codemode-live`):**
   - **97.1%–98.8% intermediate tokens stripped** on multi-hop release & 4-way fan-out pipelines with **3.91× `RwLock` parallel speedup** (`80ms → 20.5ms`) and **4/4 adversarial attacks blocked** (IFC Secret→Egress, IFC Untrusted→Shell, `.env` policy, `max_steps` cap).
   - **Live 1.2B SLM single-turn Code-Mode:** completed the 2-step stateful order refund (`orders.get_order -> orders.refund_order`) in **1 LLM round-trip** (`258` prompt tok vs. `531` multi-turn = **51.4% fewer tokens**, **`0.06 ms`** sandbox execution, `43.3%` intermediate payload stripped).
-* **Python 3 `ctypes` C-ABI (`just eval-ffi`):** Calls compiled `libtool_lattice.so` directly from Python in **`0.152 ms`** (live `MCP-Guard` quarantine + online-aligned SLM-4K `plan_turn` at `100.0%` KV-cache).
+* **Python 3 `ctypes` C-ABI & Cross-Session State Persistence (`just eval-ffi`):** Calls compiled `libtool_lattice.so` directly from Python in **`0.152–0.198 ms`** (live `MCP-Guard` quarantine + online-aligned SLM-4K `plan_turn` at `100.0%` KV-cache + full `tl_export_state_json` → fresh engine → `tl_import_state_json` instant zero-retrain recall in `1,966` bytes).
+* **Pluggable Embedder Head-to-Head (`just eval-embedders`, 500 tools):** `SemanticConceptEmbedder` (256-D) lifted 10-scenario zero-overlap paraphrase F1 from `74.2% → 93.3%` (**+19.2 pp**, `0.0%` traps, `880 µs` P50) while `OllamaNeuralEmbedder` supports any local `/api/embed` model with `RwLock` caching & dynamic dimensions.
+* **Real WASM32 & WASI Preview 2 Builds (`just build-wasm`):** All 17 zero-dependency core modules cross-compile cleanly with `-D warnings` into **`87 KB` `wasm32-unknown-unknown`** and **`312 KB` `wasm32-wasip2`** artifacts.
 
 #### 4. Offline 7-Variant Progressive Ablation (`just bench`)
 
@@ -165,7 +178,7 @@ Reproducible via `just bench` on a **500-tool enterprise + coding catalog** acro
 | 4. `Iter-2: Hybrid-TDWA` *(k=8)* | 8.0 *(8.0 / 8.0)* | 1,315 | 94.4% | 27.1% | 39.6% | 66.7% | 10.5% | 0% / 0% / 88.9% | 1.33 | 5.6% | 265 µs |
 | 5. `Iter-3: +LogicLattice` *(k=8)* | 8.0 *(8.0 / 8.0)* | 1,273 | 100.0% | 29.2% | 42.7% | 100.0% | 5.3% | 0% / 0% / 100.0% | 1.30 | 5.6% | 475 µs |
 | 6. `Iter-4: +Goldilocks` *(JSON)* | 2.4 *(1.0 / 4.2)* | 386 | 100.0% | 98.1% | 98.9% | 100.0% | 0.0% | 72.2% / 100% / 100% | 0.59 | 5.6% | 815 µs |
-| **7. `ToolLattice-Full` *(v0.0.4)*** | **2.4 *(1.0 / 4.2)*** | **163** | **100.0%** | **98.1%** | **98.9%** | **100.0%** | **0.0%** | **100% / 100% / 100%** | **0.59** | **100.0%** | **648 µs** |
+| **7. `ToolLattice-Full` *(v0.0.5)*** | **2.4 *(1.0 / 4.2)*** | **163** | **100.0%** | **100.0%** | **100.0%** | **100.0%** | **0.0%** | **100% / 100% / 100%** | **0.59** | **100.0%** | **666 µs** |
 
 * **Multi-Scale Stress (`60 → 2,500` tools):** At **2,500 tools**, `ToolLattice` achieves **1.44 ms** P50 selection latency and **157 tokens/turn** vs. 582,237 DumpAll (**99.97% token reduction**).
 * **Zero-Trust Security Suite:** **10 / 10** adversarial attacks blocked (**0% ASR**) with **0 / 60** benign false positives.
@@ -185,6 +198,8 @@ Documented chronologically across Rounds 1 → 7b in [`tool-lattice/docs/EXPERIM
 8. **Postel's Law for SLM Wire & Safety-Stratified Clamping:** Prompting with one canonical format eliminated syntax chimera blending while a liberal polyglot parser handled JSON, Pythonic `<|tool_call_start|>[fn(k=v)]`, regex escapes, bare names, and singleton arrays (`[2500] → 2500`); safely clamping optional read-only limits (`ttl_sec: 3600 → 600`) recovered SLM bound overshoots without relaxing strict validation on required or mutating/financial parameters.
 9. **OOV-IDF Dominance in Online Metric Alignment:** Under max-normalized BM25, unseen org-jargon tokens (`df = 0`, e.g., `"shiproom"`, `"skycast"`) lose to incidental single-word hits (`"green"`, `"read"`); giving high-precision unique OOV aliases maximum-IDF equivalence lifted org-jargon F1 from **12.5% → 100.0%** in 1 trace with **0.0 pp catastrophic forgetting**.
 10. **IFC-Tracked Code-Mode (`lattice.exec`) & SLM Step-Key Resilience:** Propagating `(Confidentiality, Integrity)` labels across `$var` bindings blocks Secret→Egress & Untrusted→Shell attacks structurally even inside multi-step pipelines, while `bind`→`tool` promotion lets a 1.2B SLM complete stateful workflows in 1 single LLM round-trip.
+11. **Confidence-Scaled Adaptive Hybrid Fusion:** Scaling BM25 weight by $\text{lex\_conf} = \frac{\text{BM25}_{\max}}{\text{BM25}_{\max} + 4.0}$ prevented incidental single-word hits from drowning semantic vectors on zero-overlap paraphrases *and* lifted the original 18-scenario 500-tool benchmark to **100.0% Recall / 100.0% Precision / 100.0% F1 / 0.0% Trap**.
+12. **Independent Subspace L2 Normalization (`0.78 / 0.62`):** Balancing subword and domain-concept energy in `SemanticConceptEmbedder` (256-D) prevented same-domain sibling confusion while pushing live 1.2B SLM zero-overlap paraphrase completion from **66.7% → 100.0% (6/6)** (`50.0%` for `NaiveTopK-10`).
 
 ### Built With
 
@@ -218,7 +233,7 @@ Documented chronologically across Rounds 1 → 7b in [`tool-lattice/docs/EXPERIM
    git clone https://github.com/aswin402/tool-lattice.git
    cd tool-lattice
    ```
-2. Run all 48 unit + OOD/stress + live MCP/UTCP + Code-Mode + C-ABI tests via Forge + Just:
+2. Run all 49 unit + OOD/stress + live MCP/UTCP + Code-Mode + Embedder + C-ABI tests via Forge + Just:
    ```sh
    just test
    ```
@@ -246,7 +261,7 @@ All commands are exposed via [`justfile`](justfile) (powered by `forge`):
 # List all available recipes
 just
 
-# Full local CI gate (zero-warning lint + 48 fast tests + offline benchmarks + MCP/UTCP + online + Code-Mode + Python FFI)
+# Full local CI gate (lint + 49 fast tests + offline benchmarks + MCP/UTCP + online + Code-Mode + embedders + Python FFI + WASM32/WASI P2)
 just ci
 
 # Run the full 7-variant ablation, 60->2,500 scale stress, and 10-attack security suite
@@ -277,8 +292,15 @@ just eval-online
 just eval-codemode
 just eval-codemode-live
 
-# REAL-WORLD TEST H: Live Python 3 ctypes C-ABI call against `libtool_lattice.so`
+# REAL-WORLD TEST H: Live Python 3 ctypes C-ABI & cross-session state persistence against `libtool_lattice.so`
 just eval-ffi
+
+# REAL-WORLD TEST I & J: Embedder comparison (`SubwordHash` vs `SemanticConcept`) & live 1.2B SLM zero-overlap paraphrases
+just eval-embedders
+just eval-live-paraphrase
+
+# Cross-compile all 17 core modules to `wasm32-unknown-unknown` (87 KB) & `wasm32-wasip2` (312 KB)
+just build-wasm
 
 # Run individual offline benchmark suites
 just ablate 500
@@ -372,7 +394,7 @@ This repository houses **both** the Rust implementation (`tool-lattice/`) and th
 
 | Path | Contents |
 | :--- | :--- |
-| [`CHANGELOG.md`](CHANGELOG.md) | Chronological release notes (`v0.0.1` → `v0.0.4`) & Round 1 → 9 scientific findings |
+| [`CHANGELOG.md`](CHANGELOG.md) | Chronological release notes (`v0.0.1` → `v0.0.5`) & Round 1 → 10 scientific findings |
 | [`justfile`](justfile) | Forge + Just task runner for lint, fast tests, offline benchmarks, and live SLM/OS evals |
 | [`RESEARCH.md`](RESEARCH.md) | Master comparative synthesis across **10+ AI agents, 27+ OSS projects, 39 papers, and 25 engineering blogs** |
 | [`notes/01_frontier_harnesses.md`](notes/01_frontier_harnesses.md) | Deep dive: Claude Code, OpenAI Codex (`codex-rs`), DeepSeek Harness (`dsh`) + V3.2 |
@@ -411,9 +433,14 @@ This repository houses **both** the Rust implementation (`tool-lattice/`) and th
   - [x] Online metric-learning alignment (`OnlineToolAligner`) lifting unseen org-jargon F1 from `12.5% → 100.0%` in 1 trace with `0.0 pp` catastrophic forgetting + JSON persistence
   - [x] Sandboxed IFC-tracked `lattice.exec` Code-Mode VM (`97.1%–98.8%` tokens stripped, `3.91×` parallel speedup, `4/4` attacks blocked, verified live single-turn on 1.2B SLM)
   - [x] Panic-safe C-ABI FFI (`libtool_lattice.so`, C99 header `include/tool_lattice.h`, verified live from Python 3 `ctypes` in `0.152 ms`)
-- [ ] **v0.0.5 — Neural Embedder Plug-In, Multi-Model Live Benchmark & WASI Target**
-  - [ ] Plug local Ollama/ONNX neural embeddings into `SemanticEmbedder` and benchmark head-to-head against CountSketch TDWA across 1.2B–70B models
-  - [ ] Compile core engine cleanly to `wasm32-wasip2` for browser/edge agent runtimes
+- [x] **v0.0.5 — Pluggable Semantic/Neural Embedders, Confidence-Scaled Fusion, Unified Persistence & WASM32/WASI P2**
+  - [x] Confidence-Scaled Adaptive Hybrid Fusion reaching **100.0% / 100.0% / 100.0% / 0.0%** on the 18-scenario 500-tool offline suite
+  - [x] Pluggable 256-D `SemanticConceptEmbedder` (**100.0% (6/6)** live 1.2B SLM completion on zero-overlap human paraphrases vs. `50.0%` `NaiveTopK`) + cached `OllamaNeuralEmbedder` + dynamic-dim `OnlineToolAligner`
+  - [x] Unified `OnlineToolAligner` + `ToolTransitionGraph` JSON state persistence across Rust & Python `ctypes` C-ABI
+  - [x] Zero-warning cross-compilation of all 17 core modules to **`87 KB` `wasm32-unknown-unknown`** and **`312 KB` `wasm32-wasip2`**
+- [ ] **v0.0.6 — Multi-Agent Sub-Harness Delegation, Skill Progressive Disclosure & Live Gateway Server**
+  - [ ] Role-scoped subagent tool delegation (`Parent -> Child` strictly monotonic scope attenuation via `MiniScope`)
+  - [ ] Agent Skills (`SKILL.md`) progressive disclosure loader + standalone `tool-lattice serve` HTTP/MCP router daemon
 
 See the [open issues](https://github.com/aswin402/tool-lattice/issues) for a full list of proposed features and known issues.
 
@@ -477,14 +504,15 @@ Project Link: [https://github.com/aswin402/tool-lattice](https://github.com/aswi
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 <!-- MARKDOWN LINKS & IMAGES -->
-[version-shield]: https://img.shields.io/badge/version-v0.0.4-blue.svg?style=for-the-badge
+[version-shield]: https://img.shields.io/badge/version-v0.0.5-blue.svg?style=for-the-badge
 [changelog-url]: https://github.com/aswin402/tool-lattice/blob/main/CHANGELOG.md
 [rust-shield]: https://img.shields.io/badge/Rust-2021-orange.svg?style=for-the-badge&logo=rust&logoColor=white
 [rust-url]: https://www.rust-lang.org/
 [zerodeps-shield]: https://img.shields.io/badge/Dependencies-0%20External%20Crates-brightgreen.svg?style=for-the-badge
+[wasm-shield]: https://img.shields.io/badge/WASM32-87_KB-654FF0.svg?style=for-the-badge&logo=webassembly&logoColor=white
 [cargo-url]: https://github.com/aswin402/tool-lattice/blob/main/tool-lattice/Cargo.toml
 [justfile-url]: https://github.com/aswin402/tool-lattice/blob/main/justfile
-[tests-shield]: https://img.shields.io/badge/Tests-48%2F48%20Passing-success.svg?style=for-the-badge
+[tests-shield]: https://img.shields.io/badge/Tests-49%2F49%20Passing-success.svg?style=for-the-badge
 [tests-url]: https://github.com/aswin402/tool-lattice/tree/main/tool-lattice/tests
 [contributors-shield]: https://img.shields.io/github/contributors/aswin402/tool-lattice.svg?style=for-the-badge
 [contributors-url]: https://github.com/aswin402/tool-lattice/graphs/contributors

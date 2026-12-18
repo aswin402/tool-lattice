@@ -30,7 +30,10 @@
     "eval-mcp-agent": "just eval-mcp-agent",
     "eval-online": "just eval-online",
     "eval-codemode": "just eval-codemode",
-    "eval-ffi": "just eval-ffi"
+    "eval-ffi": "just eval-ffi",
+    "eval-embedders": "just eval-embedders",
+    "eval-live-paraphrase": "just eval-live-paraphrase",
+    "build-wasm": "just build-wasm"
   },
   "sources": {
     "directories": [

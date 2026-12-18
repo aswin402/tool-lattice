@@ -59,6 +59,11 @@ def main() -> int:
     ]
     lib.tl_record_feedback.restype = ctypes.c_int32
 
+    lib.tl_export_state_json.argtypes = [ctypes.c_void_p]
+    lib.tl_export_state_json.restype = ctypes.c_void_p
+    lib.tl_import_state_json.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    lib.tl_import_state_json.restype = ctypes.c_int32
+
     def take_json(ptr: int) -> dict:
         try:
             raw = ctypes.cast(ptr, ctypes.c_char_p).value.decode("utf-8")
@@ -163,6 +168,36 @@ def main() -> int:
             f"2) Python FFI plan_turn (SLM-4K, online-aligned jargon) in {elapsed_ms:.3f} ms:"
             f" ready={plan['ready_frontier']} | tok={plan['compact_tokens']} | KV={plan['kv_cache_hit_pct']:.1f}%"
         )
+
+        # 3) Save learned state -> destroy engine -> fresh engine -> restore -> instant recall!
+        snap_ptr = lib.tl_export_state_json(engine)
+        snap_raw = ctypes.cast(snap_ptr, ctypes.c_char_p).value
+        lib.tl_string_free(snap_ptr)
+
+        engine2 = lib.tl_engine_new(b"/workspace")
+        assert engine2, "second tl_engine_new returned NULL"
+        try:
+            for t in tools:
+                r = take_json(
+                    lib.tl_register_tool_json(engine2, json.dumps(t).encode("utf-8"))
+                )
+                assert r["ok"] is True
+            assert lib.tl_import_state_json(engine2, snap_raw) == 0
+            plan2 = take_json(
+                lib.tl_plan_turn_json(
+                    engine2,
+                    b"ping shiproom that release v2.5 is live",
+                    b'["env:network"]',
+                    b"slm_4k",
+                )
+            )
+            assert plan2["ok"] is True and "slack.post_message" in plan2["ready_frontier"], plan2
+            print(
+                f"3) Python FFI state persistence ({len(snap_raw)} bytes -> fresh engine):"
+                f" ready={plan2['ready_frontier']} (instant zero-retrain recall!)"
+            )
+        finally:
+            lib.tl_engine_free(engine2)
         return 0
     finally:
         lib.tl_engine_free(engine)

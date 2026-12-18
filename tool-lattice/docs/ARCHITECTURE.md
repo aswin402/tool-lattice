@@ -96,23 +96,25 @@ PREREQUISITE ORDER:
 | `src/crypto.rs` | Pure-Rust FIPS 180-4 SHA-256, RFC 8259 deterministic JSON escaping, FNV-1a feature hashing |
 | `src/error.rs` | Typed zero-unwrap `LatticeError` enum with actionable self-correction hints |
 | `src/registry.rs` | Deterministic `BTreeMap` registry, ETDI SHA-256 rug-pull pinning, `ToolFilter`, offline sibling audit |
-| `src/index.rs` | Inverted-posting multi-field BM25+, CountSketch TDWA embedder, clause splitter, distinguishing negation |
+| `src/index.rs` | Inverted-posting multi-field BM25+, Confidence-Scaled Adaptive Hybrid Fusion, CountSketch TDWA embedder, clause splitter, distinguishing negation |
+| `src/embedders.rs` | Pluggable 256-D `SemanticConceptEmbedder` (WASM-native, independent subspace L2 norm) + cached live `OllamaNeuralEmbedder` (`/api/embed` + `/api/embeddings`) |
 | `src/logic.rs` | Symbolic precondition lattice, `MiniScope` subsumption, bounded Horn-clause backward chaining |
-| `src/graph.rs` | Online Markov transition graph + Beta-Bernoulli Bayesian reliability circuit breaker |
-| `src/online_learning.rs` | Online Metric-Learning Alignment (`OnlineToolAligner`: EMA centroids, diagonal triplet metric, OOV-IDF aliases, JSON persistence) |
+| `src/graph.rs` | Online Markov transition graph + Beta-Bernoulli Bayesian circuit breaker + JSON state serialization |
+| `src/online_learning.rs` | Dynamic-dimension Online Metric-Learning Alignment (`OnlineToolAligner`: EMA centroids, diagonal triplet metric, OOV-IDF aliases, JSON persistence) |
 | `src/goldilocks.rs` | Clause-aware Jevons-invariant submodular optimizer + Dynamic Ready-Frontier Gating `F*(S*, W)` |
 | `src/compiler.rs` | Deterministic TSCG frontier compiler, Universal Polyglot Call Parser, unambiguous bare-name resolver, safety-stratified canonicalizer |
-| `src/codemode.rs` | Sandboxed `lattice.exec` Code-Mode VM (DSL + JSON DAG, `RwLock` parallel blocks, `$var` IFC taint tracking, hard step/byte/time limits) |
-| `src/ffi.rs` | Panic-safe C-ABI FFI surface (`libtool_lattice.so`, C99 header `include/tool_lattice.h`, Python 3 `ctypes` demo) |
+| `src/codemode.rs` | Sandboxed `lattice.exec` Code-Mode VM (DSL + JSON DAG, `RwLock` parallel blocks, `$var` IFC taint tracking, WASM-compatible timers, hard step/byte/time limits) |
+| `src/ffi.rs` | Panic-safe C-ABI FFI surface (`libtool_lattice.so`, C99 header `include/tool_lattice.h`, unified state export/import, Python 3 `ctypes` demo) |
 | `src/json_parse.rs` | Zero-dependency strict RFC 8259 & lenient SLM JSON parser (regex escapes, trailing commas) |
 | `src/http_client.rs` | Zero-dependency pure-Rust HTTP/1.1 client (`TcpStream`, single-buffer writes, chunked, SSE `data:` frame extraction, RFC 3986 percent-encoding) |
 | `src/mcp.rs` | Native MCP `2025-03-26` client (`McpStdioClient` + `McpStreamableHttpClient` JSON/SSE), schema/annotation converter, zero-trust `sync_descriptors_into_lattice`, built-in `mcp-serve-stdio` server |
 | `src/utcp.rs` | Proxy-free UTCP JSON manual loader (`/.well-known/utcp`) & direct HTTP/CLI executor (`UtcpExecutor`) |
 | `src/wire.rs` | Plane-0 `WireCommitment`, Plane-1 append-only `SessionEventLog`, `surfaceOp`, directional truncation |
 | `src/security.rs` | 3-stage `MCP-Guard` poisoning scanner, IFC taint + opaque `$ref_N` handles, `Progent` monotonic policy |
-| `src/scheduler.rs` | `RwLock` lock-partitioned parallel-read / exclusive-write batch scheduler |
-| `src/harness.rs` | Unified `ToolLattice` facade combining all 6 layers |
+| `src/scheduler.rs` | `RwLock` lock-partitioned parallel-read / exclusive-write batch scheduler (with deterministic single-threaded `wasm32` fallback) |
+| `src/harness.rs` | Unified `ToolLattice` facade (`with_embedder`, `export_learned_state_json` / `import_learned_state_json`) |
 | `src/bench.rs` | Reproducible 7-variant offline ablation suite, 60→2,500-tool scaling benchmark, 10-attack security suite |
 | `src/live_eval.rs` | Live Ollama/OpenAI 5-regime SLM/LLM benchmark (`eval-live`) + real OS workspace evaluator (`eval-workspace`) |
 | `src/protocol_eval.rs` | Multi-protocol live benchmark (`eval-protocols`: MCP `stdio` + Streamable HTTP SSE + UTCP Direct + live rug-pull test) & 4-turn autonomous live SLM MCP bug-fix loop (`eval-mcp-agent`) |
 | `src/online_codemode_eval.rs` | Online org-jargon adaptation benchmark (`eval-online`) + sandboxed Code-Mode offline & live 1.2B SLM suites (`eval-codemode`, `eval-codemode-live`) |
+| `src/embedder_eval.rs` | Pluggable embedder comparison (`eval-embedders`) + live 1.2B SLM 6-task zero-overlap paraphrase benchmark (`eval-live-paraphrase`) |

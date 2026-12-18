@@ -42,6 +42,8 @@ int32_t tl_record_feedback(
     bool success,
     const char *hard_negatives_json
 );
+char *tl_export_state_json(const TlEngine *engine);
+int32_t tl_import_state_json(TlEngine *engine, const char *state_json);
 
 #ifdef __cplusplus
 }

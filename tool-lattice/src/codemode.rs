@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::time::Instant;
 
 use crate::compiler::{parse_model_tool_calls, resolve_tool_id};
@@ -23,6 +24,32 @@ use crate::harness::ToolLattice;
 use crate::json_parse::{parse_json, parse_json_prefix_lenient};
 use crate::scheduler::ToolCallRequest;
 use crate::types::{estimate_tokens, JsonValue, SecurityLabel, WorldState};
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+struct VmTimer(Instant);
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+impl VmTimer {
+    fn start() -> Self {
+        Self(Instant::now())
+    }
+    fn elapsed_ms(&self) -> f64 {
+        self.0.elapsed().as_secs_f64() * 1_000.0
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+struct VmTimer;
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+impl VmTimer {
+    fn start() -> Self {
+        Self
+    }
+    fn elapsed_ms(&self) -> f64 {
+        0.0
+    }
+}
 
 /// Hard sandbox safety bounds for `CodeModeVm` (Pydantic Monty-style limits).
 #[derive(Debug, Clone, Copy)]
@@ -345,7 +372,7 @@ impl CodeModeVm {
     where
         H: Fn(&ToolCallRequest) -> Result<JsonValue> + Send + Sync + 'static,
     {
-        let t0 = Instant::now();
+        let t0 = VmTimer::start();
         let mut env: BTreeMap<String, (JsonValue, SecurityLabel)> = BTreeMap::new();
         let mut steps_executed = 0usize;
         let mut tool_calls_executed = 0usize;
@@ -364,7 +391,7 @@ impl CodeModeVm {
                     ),
                 });
             }
-            if t0.elapsed().as_millis() as u64 > self.limits.max_wall_ms {
+            if t0.elapsed_ms() as u64 > self.limits.max_wall_ms {
                 return Err(LatticeError::ExecutionFailed {
                     tool_id: "lattice.exec".into(),
                     message: format!(
@@ -485,7 +512,7 @@ impl CodeModeVm {
             intermediate_raw_tokens,
             final_output_tokens,
             intermediate_tokens_saved_pct: saved_pct,
-            wall_ms: t0.elapsed().as_secs_f64() * 1_000.0,
+            wall_ms: t0.elapsed_ms(),
             trace,
         })
     }

@@ -55,10 +55,16 @@ with smooth $\text{idf}(w) = \ln\!\left(1 + \frac{N - n_w + 0.5}{n_w + 0.5}\righ
 ### Query Path-Literal Normalization (Round 3 Discovery)
 File paths matching `*.rs`, `*.ts`, `src/...` normalize to semantic token `"file"`, and version/ticket literals (`v2.4.0`, `ORD-4821`) are stripped from intent keywords—preventing literal basenames like `src/main.rs` from colliding with high-IDF domain words like Git branch `main`.
 
-### Tool Document Weighted Average (TDWA) Dense Embedding
-Using a pluggable `SemanticEmbedder` (defaulting to deterministic 128-D CountSketch char-3-gram + word feature hashing):
+### Tool Document Weighted Average (TDWA) & Confidence-Scaled Adaptive Hybrid Fusion (`src/index.rs`, `src/embedders.rs`)
+Using a pluggable `SemanticEmbedder` (either 128-D `SubwordHashEmbedder`, 256-D `SemanticConceptEmbedder` with independent subword/concept L2 subspace normalization at `0.78 / 0.62`, or cached `OllamaNeuralEmbedder`):
 
 $$\mathbf{e}^{\text{TDWA}}_t = \text{norm}_2\!\big(0.45\,\mathbf{e}_{\text{name}} + 0.30\,\mathbf{e}_{\text{desc}} + 0.25\,\mathbf{e}_{\text{synth}}\big)$$
+
+To prevent a single incidental lexical hit from saturating max-normalized BM25 on zero-overlap human paraphrases (Round 10 Discovery #16), lexical blending scales smoothly with BM25 evidence confidence ($\tau_{\text{lex}} = 4.0$):
+
+$$\text{lex\_conf} = \frac{\text{BM25}^+_{\max}}{\text{BM25}^+_{\max} + \tau_{\text{lex}}}, \qquad \alpha_{\text{eff}} = \alpha_{\text{bm25}} \cdot \text{lex\_conf}$$
+
+$$r_{\text{base}}(t \mid q) = \alpha_{\text{eff}} \cdot \frac{\text{BM25}^+(t, q)}{\text{BM25}^+_{\max}} + (1 - \alpha_{\text{eff}}) \cdot \cos_+(\mathbf{e}_q, \mathbf{e}^{\text{TDWA}}_t)$$
 
 ### Distinguishing-Negation Anti-Pattern Suppression (Round 5 Discovery)
 Naively penalizing query overlap against negative routing examples (*"Don't call when: review pull request"* on `github.create_pr`) causes **self-sabotage** on shared domain nouns (`"pull request"`). For each anti-pattern phrase $p \in \mathcal{A}(t)$, define its **exclusive negative vocabulary**:

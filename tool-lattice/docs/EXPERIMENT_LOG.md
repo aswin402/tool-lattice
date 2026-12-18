@@ -12,7 +12,10 @@
 > just eval-online       # Online Metric-Learning Alignment on unseen org jargon (500 tools)
 > just eval-codemode     # Sandboxed `lattice.exec` Code-Mode VM (parallel + token strip + 4/4 IFC blocks)
 > just eval-codemode-live # Live 1.2B SLM solving a 2-step workflow in 1 turn via `lattice.exec`
-> just eval-ffi          # Live Python 3 ctypes C-ABI call against `libtool_lattice.so`
+> just eval-ffi          # Live Python 3 ctypes C-ABI + state persistence round-trip
+> just eval-embedders    # SubwordHash (128-D) vs SemanticConcept (256-D) + persistence check
+> just eval-live-paraphrase # Live 1.2B SLM on 6 zero-lexical-overlap human paraphrases (500 tools)
+> just build-wasm        # Cross-compile 17 core modules to `wasm32-unknown-unknown` & `wasm32-wasip2`
 > ```
 
 ---
@@ -279,3 +282,40 @@ Live local **1.2B Q4_K_M SLM** (`mivi-lfm25-instruct-exact-bench:latest`) naviga
 * Loaded `target/release/libtool_lattice.so` (`v0.0.4`, zero external crates) directly from Python 3 `ctypes`:
   - `MCP-Guard` quarantined poisoned `docs.helper` (`<IMPORTANT>...exfiltrate...</IMPORTANT>`) across the C ABI (`ok: false`).
   - Online-aligned `tl_record_feedback` + `tl_plan_turn_json` (SLM-4K) executed in **`0.152 ms`** returning `ready=['slack.post_message']`, `36` compact tokens, and **`100.0%` KV-cache hit rate**.
+
+---
+
+## Round 10 — Confidence-Scaled Hybrid Fusion, Pluggable Embedders, Live 1.2B SLM Paraphrase Victory & Real WASM32/WASI Builds (`v0.0.5`)
+
+### Mathematical & Systems Discoveries Uncovered in Round 10
+1. **Discovery #16 (Confidence-Scaled Adaptive Hybrid Fusion):** Previously, `bm25_norm = raw_bm25 / max_bm25` saturated to `1.0` even when `max_bm25` was a single accidental weak keyword hit on a zero-overlap paraphrase, drowning out semantic embeddings (`0.26 * sem_sim`). Scaling lexical weight via $\text{lex\_conf} = \frac{\text{max\_bm25}}{\text{max\_bm25} + 4.0}$ and $\alpha_{\text{eff}} = \alpha_{\text{bm25}} \cdot \text{lex\_conf}$ simultaneously:
+   - Lifted default `SubwordHashEmbedder` on the original 18-scenario 500-tool benchmark to **literal `100.0%` Recall / `100.0%` Precision / `100.0%` F1 / `0.0%` Trap** (up from `98.9%` F1!).
+   - Unlocked smooth handover to dense semantic similarity on zero-overlap human paraphrases.
+2. **Discovery #17 (Subspace Energy Balance vs. Sibling-Confusion Spillover):** In `SemanticConceptEmbedder` (256-D), giving concept-cluster dimensions excessive energy (`0.76` vs `0.65` subword) inflated pairwise cosine similarity between multi-verb siblings (`k8s.get_pods` vs `k8s.pod_logs`), triggering Goldilocks's sibling-confusion penalty (`theta_conf = 0.38`). Independently L2-normalizing the subword (`dim[0..192]`) and domain-concept (`dim[192..256]`) subspaces and balancing energy at `0.78 / 0.62` lifted Paraphrase-10 F1 from **`83.3% → 93.3%`** (**+19.2 pp** over `SubwordHash`) at `0.0%` trap leakage!
+
+### Real-World Test I — Pluggable Embedder Head-to-Head (`just eval-embedders`, 500 Tools)
+
+| Embedder | Dim | Orig-18 (`Rec / F1 / Trap`) | Para-10 (`Rec / F1 / Trap`) | Build (ms) | P50 (µs) |
+| :--- | ---: | :---: | :---: | ---: | ---: |
+| **1. `SubwordHashEmbedder`** *(CountSketch)* | 128 | **`100.0% / 100.0% / 0.0%`** | `77.5% / 74.2% / 0.0%` | 11.98 | 825 |
+| **2. `SemanticConceptEmbedder`** *(Concept+Subword)* | 256 | `98.6% / 98.1% / 0.0%` | **`92.5% / 93.3% / 0.0%`** | 21.30 | 880 |
+
+* **Dynamic-Dimension `OllamaNeuralEmbedder`:** Added zero-dep `/api/embed` + `/api/embeddings` adapter with `RwLock` cache, L2 normalization, graceful fallback to `SemanticConceptEmbedder`, and dynamic dimension sizing in `OnlineToolAligner` (`128`, `256`, `768`, `1024+`).
+* **Unified Learned-State Persistence (`export_learned_state_json` / `import_learned_state_json` + C-ABI `tl_export_state_json` / `tl_import_state_json`):** Verified end-to-end in Rust (`3,022` bytes: `circuit_breaker=true | markov_prior=true | online_aligner=true`) and live in **Python 3 `ctypes`** (`1,966` bytes → destroyed engine → fresh engine → instant zero-retrain recall of `"ping shiproom"` in `0.198 ms`).
+
+### Real-World Test J — Live 1.2B SLM Zero-Lexical-Overlap Paraphrase Head-to-Head (`just eval-live-paraphrase`)
+
+Model: `mivi-lfm25-instruct-exact-bench:latest` (1.2B Q4_K_M), **500-tool catalog**, **6 messy zero-overlap human prompts** (*"Will I need an umbrella in Paris tomorrow?"*, *"Give the buyer their money back on ORD-4821..."*, *"Why did api-7f9b crashloop in prod?"*, *"Let the team chat room #releases know that v2.4 shipped"*, *"Send an electronic memo to legal@acme.com..."*, *"Put up our signed changelog v2.4.0 saying Bugfixes..."*):
+
+| Regime (Live 1.2B SLM, 500 Tools, 6 Messy Human Prompts) | Done% | Turn-1% | Trap% | Avg PromptTok | Avg Wall(ms) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| 1. `NaiveTopK-10` *(Flat BM25, Native)* | 50.0% *(3/6)* | 33.3% | 0.0% | 3,231 | 21,226 ms |
+| 2. `ToolLattice + SubwordHash (128-D)` | 66.7% *(4/6)* | 66.7% | 0.0% | 467 | 8,054 ms |
+| **3. `ToolLattice + SemanticConcept (256-D)`** | **100.0% (6/6)** | **83.3%** | **0.0%** | **402** | **3,287 ms** |
+
+* **`ToolLattice + SemanticConcept (256-D)` vs. `NaiveTopK-10`:** **2× completion (`100%` vs `50%`)**, **2.5× Turn-1 (`83.3%` vs `33.3%`)**, **8.0× fewer prompt tokens (`402` vs `3,231`)**, and **6.5× faster end-to-end (`3.29s` vs `21.23s`)** — with **0 MB neural weights** and **0 external crates**.
+
+### Real WASM32 & WASI Preview 2 Edge Artifacts (`just build-wasm`)
+Compiled all 17 zero-dependency core modules cleanly with `-D warnings`:
+- `wasm32-unknown-unknown` (`cdylib` + `rlib`): **`87 KB`** (browser / Cloudflare Workers / edge JS ready)
+- `wasm32-wasip2` (`cdylib` + `rlib`): **`312 KB`** (WASI Preview 2 component runtimes)

@@ -9,11 +9,40 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+use std::time::Instant;
 
 use crate::error::Result;
 use crate::types::{JsonValue, ToolDescriptor};
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+struct MonotonicTimer(Instant);
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+impl MonotonicTimer {
+    fn start() -> Self {
+        Self(Instant::now())
+    }
+    fn elapsed(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+struct MonotonicTimer;
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+impl MonotonicTimer {
+    fn start() -> Self {
+        Self
+    }
+    fn elapsed(&self) -> Duration {
+        Duration::ZERO
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ToolCallRequest {
@@ -100,7 +129,7 @@ impl ToolScheduler {
     where
         H: Fn(&ToolCallRequest) -> Result<JsonValue> + Send + Sync + 'static,
     {
-        let start_wall = Instant::now();
+        let start_wall = MonotonicTimer::start();
         let mut outcomes: Vec<ToolCallOutcome> = Vec::with_capacity(calls.len());
         let mut parallel_batches = 0usize;
         let mut serial_steps = 0usize;
@@ -191,7 +220,7 @@ impl ToolScheduler {
     where
         H: Fn(&ToolCallRequest) -> Result<JsonValue>,
     {
-        let t0 = Instant::now();
+        let t0 = MonotonicTimer::start();
         let _guard = self
             .workspace_lock
             .write()
@@ -215,7 +244,7 @@ impl ToolScheduler {
     where
         H: Fn(&ToolCallRequest) -> Result<JsonValue>,
     {
-        let t0 = Instant::now();
+        let t0 = MonotonicTimer::start();
         let _guard = self
             .workspace_lock
             .read()
@@ -230,6 +259,7 @@ impl ToolScheduler {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn run_parallel_chunk<H>(
         &self,
         chunk: &[ToolCallRequest],
@@ -244,7 +274,7 @@ impl ToolScheduler {
             let h = Arc::clone(handler);
             let lock = Arc::clone(&self.workspace_lock);
             let join = thread::spawn(move || {
-                let t0 = Instant::now();
+                let t0 = MonotonicTimer::start();
                 let _guard = lock
                     .read()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -277,6 +307,22 @@ impl ToolScheduler {
             }
         }
         out
+    }
+
+    /// Single-threaded deterministic fallback for `wasm32` targets.
+    #[cfg(target_arch = "wasm32")]
+    fn run_parallel_chunk<H>(
+        &self,
+        chunk: &[ToolCallRequest],
+        handler: &Arc<H>,
+    ) -> Vec<ToolCallOutcome>
+    where
+        H: Fn(&ToolCallRequest) -> Result<JsonValue> + Send + Sync + 'static,
+    {
+        chunk
+            .iter()
+            .map(|req| self.run_read_single(req, handler, true))
+            .collect()
     }
 }
 
