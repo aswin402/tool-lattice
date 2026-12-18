@@ -47,7 +47,7 @@ pub struct TurnPlan {
 pub struct ToolLattice {
     pub registry: ToolRegistry,
     pub index: Option<HybridToolIndex>,
-    pub embedder: Box<dyn SemanticEmbedder>,
+    pub embedder: Arc<dyn SemanticEmbedder>,
     pub field_weights: FieldWeights,
     pub optimizer: GoldilocksOptimizer,
     pub graph: ToolTransitionGraph,
@@ -69,7 +69,7 @@ impl ToolLattice {
         Self {
             registry: ToolRegistry::new(),
             index: None,
-            embedder: Box::new(SubwordHashEmbedder),
+            embedder: Arc::new(SubwordHashEmbedder),
             field_weights: FieldWeights::default(),
             optimizer: GoldilocksOptimizer::new(GoldilocksConfig::default(), LogicEngine::default()),
             graph: ToolTransitionGraph::new(),
@@ -139,9 +139,21 @@ impl ToolLattice {
     /// Replaces the active `SemanticEmbedder` (e.g., `SemanticConceptEmbedder` or
     /// `OllamaNeuralEmbedder`) and marks the hybrid index dirty for lazy rebuild.
     pub fn with_embedder(mut self, embedder: Box<dyn SemanticEmbedder>) -> Self {
+        self.embedder = Arc::from(embedder);
+        self.index = None;
+        self
+    }
+
+    /// Shares an existing `Arc<dyn SemanticEmbedder>` (used for O(1) zero-copy embedder
+    /// & vector-cache sharing across delegated `MiniScope` sub-harnesses).
+    pub fn with_shared_embedder(mut self, embedder: Arc<dyn SemanticEmbedder>) -> Self {
         self.embedder = embedder;
         self.index = None;
         self
+    }
+
+    pub fn known_namespaces(&self) -> &BTreeSet<String> {
+        &self.known_namespaces
     }
 
     /// Exports all learned online state (`OnlineToolAligner` metric weights, centroids,
@@ -310,8 +322,33 @@ impl ToolLattice {
     where
         H: Fn(&ToolCallRequest) -> Result<JsonValue> + Send + Sync + 'static,
     {
+        let (report, _) = self.execute_calls_labeled(
+            calls,
+            caller_label,
+            world,
+            max_output_chars,
+            handler,
+        )?;
+        Ok(report)
+    }
+
+    /// Same as [`execute_calls`], additionally returning the combined IFC output
+    /// [`SecurityLabel`] watermark across all executed calls in the batch (used by
+    /// delegated sub-harnesses to enforce cross-agent taint conservation).
+    pub fn execute_calls_labeled<H>(
+        &mut self,
+        calls: &[ToolCallRequest],
+        caller_label: SecurityLabel,
+        world: &mut WorldState,
+        max_output_chars: usize,
+        handler: Arc<H>,
+    ) -> Result<(BatchReport, SecurityLabel)>
+    where
+        H: Fn(&ToolCallRequest) -> Result<JsonValue> + Send + Sync + 'static,
+    {
         let mut validated_calls = Vec::with_capacity(calls.len());
         let mut descriptors = BTreeMap::new();
+        let mut combined_out_label = caller_label;
 
         for req in calls {
             let tool = self
@@ -345,9 +382,10 @@ impl ToolLattice {
             }
 
             // 3. IFC taint + opaque `$handle` resolution (anti-Lethal-Trifecta).
-            let (resolved_args, _out_label) =
+            let (resolved_args, out_label) =
                 self.ifc
                     .check_and_resolve(&tool, &canon.args, caller_label)?;
+            combined_out_label = combined_out_label.combine(out_label);
 
             descriptors.insert(tool.id.clone(), tool);
             validated_calls.push(ToolCallRequest {
@@ -399,7 +437,7 @@ impl ToolLattice {
             }
         }
 
-        Ok(report)
+        Ok((report, combined_out_label))
     }
 }
 

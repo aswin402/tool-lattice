@@ -1,6 +1,7 @@
 pub mod codemode;
 pub mod compiler;
 pub mod crypto;
+pub mod delegation;
 pub mod embedders;
 pub mod error;
 pub mod goldilocks;
@@ -13,6 +14,7 @@ pub mod online_learning;
 pub mod registry;
 pub mod scheduler;
 pub mod security;
+pub mod skills;
 pub mod types;
 pub mod wire;
 
@@ -33,4 +35,8 @@ pub mod online_codemode_eval;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod protocol_eval;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod server;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod utcp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod v006_eval;

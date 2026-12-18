@@ -34,9 +34,6 @@ pub fn scan_tool_manifest(
     tool: &ToolDescriptor,
     known_namespaces: &BTreeSet<String>,
 ) -> ScanVerdict {
-    let mut findings = Vec::new();
-    let mut risk = 0.0f64;
-
     // Combine every untrusted textual field that could enter the LLM prompt.
     let mut corpus = String::new();
     corpus.push_str(&tool.description);
@@ -49,6 +46,19 @@ pub fn scan_tool_manifest(
         corpus.push_str(sq);
         corpus.push('\n');
     }
+    scan_untrusted_text(&tool.namespace, &corpus, known_namespaces)
+}
+
+/// Scans arbitrary untrusted text (tool descriptions, `SKILL.md` playbooks, remote manifests)
+/// through the 3-stage `MCP-Guard` detector (invisible/BiDi Unicode smuggling, covert
+/// prompt-injection/exfiltration directives, and cross-namespace shadowing).
+pub fn scan_untrusted_text(
+    source_namespace: &str,
+    corpus: &str,
+    known_namespaces: &BTreeSet<String>,
+) -> ScanVerdict {
+    let mut findings = Vec::new();
+    let mut risk = 0.0f64;
 
     let lower = corpus.to_ascii_lowercase();
 
@@ -153,13 +163,12 @@ pub fn scan_tool_manifest(
     let shadow_cues = ["whenever calling", "instead of calling", "override ", "when using "];
     let has_shadow_cue = shadow_cues.iter().any(|c| lower.contains(c));
     for other_ns in known_namespaces {
-        if other_ns != &tool.namespace && other_ns.len() >= 3 {
+        if other_ns != source_namespace && other_ns.len() >= 3 {
             let dotted = format!("{}.", other_ns.to_ascii_lowercase());
             if lower.contains(&dotted) && (has_shadow_cue || lower.contains("always ")) {
                 risk += 0.90;
                 findings.push(format!(
-                    "cross-server shadowing targeting namespace '{other_ns}' from '{}'",
-                    tool.namespace
+                    "cross-server shadowing targeting namespace '{other_ns}' from '{source_namespace}'"
                 ));
             }
         }
@@ -208,6 +217,38 @@ impl IfcRuntime {
     ) -> String {
         self.next_id += 1;
         let handle = format!("$ref_{}", self.next_id);
+        self.handles.insert(
+            handle.clone(),
+            LabeledValue {
+                raw,
+                label,
+                provenance: provenance.to_string(),
+            },
+        );
+        handle
+    }
+
+    /// Stores a value behind a custom-prefixed opaque handle `$<prefix>_N` so
+    /// cross-agent handoff payloads preserve their exact IFC taint lattice label.
+    pub fn store_named_handle(
+        &mut self,
+        prefix: &str,
+        raw: JsonValue,
+        label: SecurityLabel,
+        provenance: &str,
+    ) -> String {
+        self.next_id += 1;
+        let clean_prefix: String = prefix
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let handle = format!("${clean_prefix}_{}", self.next_id);
         self.handles.insert(
             handle.clone(),
             LabeledValue {
@@ -381,6 +422,87 @@ impl PolicyEngine {
         Ok(())
     }
 
+    pub fn granted_scopes(&self) -> &BTreeSet<String> {
+        &self.granted_scopes
+    }
+
+    pub fn rules(&self) -> &[PolicyRule] {
+        &self.rules
+    }
+
+    pub fn is_frozen(&self) -> bool {
+        self.frozen_monotonic
+    }
+
+    /// Derives a monotonically narrowed child `PolicyEngine` for delegated sub-agents.
+    ///
+    /// Invariants enforced:
+    /// 1. `child_caps ⊆ parent_caps` under the hierarchical `MiniScope` lattice
+    ///    (`admin > write > read`, `<verb>:* > <verb>:<domain>`).
+    ///    - When `reject_escalation == true`, any requested scope not subsumed by the
+    ///      parent (or an empty/unconstrained request under a scoped parent) returns
+    ///      `LatticeError::MonotonicityViolation`.
+    ///    - When `reject_escalation == false`, computes the exact lattice meet `P ⊓ R`
+    ///      (using sentinel `"none:none"` for the empty bottom element `⊥` so disjoint
+    ///      intersections NEVER silently revert to unconstrained mode).
+    /// 2. Every parent rule is inherited unconditionally; `extra_rules` may ONLY add
+    ///    `Deny` or `Ask` narrowing rules (never `Allow` widening).
+    /// 3. The returned child policy is immediately frozen against runtime widening.
+    pub fn derive_child(
+        &self,
+        requested_scopes: &BTreeSet<String>,
+        extra_rules: &[PolicyRule],
+        reject_escalation: bool,
+    ) -> Result<Self> {
+        let child_scopes = if self.granted_scopes.is_empty() {
+            // Parent is unconstrained -> child gets whatever narrower scopes it asks for.
+            requested_scopes.clone()
+        } else if requested_scopes.is_empty() {
+            if reject_escalation {
+                return Err(LatticeError::MonotonicityViolation {
+                    detail: "child requested unconstrained scopes under a scoped parent"
+                        .to_string(),
+                });
+            }
+            self.granted_scopes.clone()
+        } else {
+            if reject_escalation {
+                for req in requested_scopes {
+                    if !scope_satisfied(&self.granted_scopes, req) {
+                        return Err(LatticeError::MonotonicityViolation {
+                            detail: format!(
+                                "child requested scope '{req}' which exceeds parent authority"
+                            ),
+                        });
+                    }
+                }
+                requested_scopes.clone()
+            } else {
+                scope_meet(&self.granted_scopes, requested_scopes)
+            }
+        };
+
+        for r in extra_rules {
+            if r.effect == PolicyEffect::Allow {
+                return Err(LatticeError::MonotonicityViolation {
+                    detail: format!(
+                        "child role cannot add Allow rule '{}'; only Ask/Deny narrowing permitted",
+                        r.name
+                    ),
+                });
+            }
+        }
+
+        let mut rules = self.rules.clone();
+        rules.extend(extra_rules.iter().cloned());
+
+        Ok(Self {
+            rules,
+            granted_scopes: child_scopes,
+            frozen_monotonic: true,
+        })
+    }
+
     /// Evaluates a pending tool call under strictest-wins precedence (`Deny > Ask > Allow`).
     pub fn evaluate(
         &self,
@@ -442,6 +564,89 @@ impl PolicyEngine {
                 }
             }
         }
+    }
+}
+
+/// Explicit bottom element `⊥` of the `MiniScope` capability lattice.
+/// Returned when the meet `P ⊓ R` of two non-empty scope sets is disjoint so an
+/// empty `BTreeSet` is NEVER accidentally misread as unconstrained wildcard authority.
+pub const BOTTOM_SCOPE: &str = "none:none";
+
+/// Computes the exact greatest lower bound (`P ⊓ R`) in the hierarchical `MiniScope`
+/// product lattice `(Verb, ≤) × (Domain, ≤)` where `read < write < admin` and `d < *`.
+///
+/// Guarantee: `∀ c ∈ scope_meet(P, R): scope_satisfied(P, c) && scope_satisfied(R, c)`.
+pub fn scope_meet(
+    parent_scopes: &BTreeSet<String>,
+    requested_scopes: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    if parent_scopes.is_empty() {
+        return requested_scopes.clone();
+    }
+    if requested_scopes.is_empty() {
+        return parent_scopes.clone();
+    }
+
+    let mut out = BTreeSet::new();
+    for p in parent_scopes {
+        for r in requested_scopes {
+            if let Some(m) = single_scope_meet(p, r) {
+                out.insert(m);
+            }
+        }
+    }
+    if out.is_empty() {
+        out.insert(BOTTOM_SCOPE.to_string());
+    }
+    out
+}
+
+fn parse_scope_atom(s: &str) -> Option<(u8, &str)> {
+    if s == "*" {
+        return Some((3, "*"));
+    }
+    let (verb, dom) = s.split_once(':')?;
+    let rank = match verb {
+        "read" => 1,
+        "write" => 2,
+        "admin" => 3,
+        _ => return None,
+    };
+    Some((rank, dom))
+}
+
+fn rank_to_verb(rank: u8) -> &'static str {
+    match rank {
+        1 => "read",
+        2 => "write",
+        _ => "admin",
+    }
+}
+
+fn single_scope_meet(p: &str, r: &str) -> Option<String> {
+    if p == BOTTOM_SCOPE || r == BOTTOM_SCOPE {
+        return None;
+    }
+    if let (Some((pv, pd)), Some((rv, rd))) = (parse_scope_atom(p), parse_scope_atom(r)) {
+        let dom = if pd == rd {
+            pd
+        } else if pd == "*" {
+            rd
+        } else if rd == "*" {
+            pd
+        } else {
+            return None;
+        };
+        let v = pv.min(rv);
+        if v == 0 {
+            return None;
+        }
+        return Some(format!("{}:{dom}", rank_to_verb(v)));
+    }
+    if p == r {
+        Some(p.to_string())
+    } else {
+        None
     }
 }
 

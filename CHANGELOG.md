@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.0.6] - 2026-12-18
+
+### Added — Role-Scoped Multi-Agent `MiniScope` Delegation, Progressive `SKILL.md` Disclosure & Standalone `tool-lattice serve` MCP/HTTP Router Daemon
+- **Role-Scoped Multi-Agent Delegation & Cross-Agent IFC Taint Conservation (`src/delegation.rs`, `src/security.rs`, `src/harness.rs` — 100% WASM-native):**
+  - Implemented the exact `MiniScope` product-lattice meet operator $P \sqcap R$ (`scope_meet`) with explicit bottom sentinel `none:none` (preventing disjoint intersections from reverting to wildcard authority) and `PolicyEngine::derive_child` enforcing `child_caps ⊆ parent_caps`, unconditional inheritance of all parent `Deny`/`Ask` rules, and immediate child policy freeze.
+  - Added `ToolLattice::spawn_child(&ChildRoleSpec, SecurityLabel)` (`DelegationMode::RejectEscalation` or `ClampToParent`) with O(1) `Arc<dyn SemanticEmbedder>` sharing, physical exclusion of out-of-scope tools from the child's catalog, and zero-retrain inheritance of parent `OnlineToolAligner` + `ToolTransitionGraph`.
+  - Added `ToolLattice::ingest_child_outcome` storing child return payloads behind IFC-stamped opaque `$child_<role>_<N>` handles (structurally blocking cross-agent Secret→Egress laundering & Untrusted→Shell control hijacks) and gating `OnlineToolAligner` merge-back on `Integrity >= Verified`.
+  - **`just eval-delegation` (500-tool catalog):** **`5/5` multi-agent attacks structurally blocked**, **`97.6%` catalog pruning** (`503 → 12` read-only scoped tools for `code-researcher`), instant zero-retrain jargon recall in child, and verified circuit-breaker merge-back into parent.
+- **Zero-Trust Progressive `SKILL.md` Disclosure Loader (`src/skills.rs`, `src/goldilocks.rs` — 100% WASM-native core + native disk scanner):**
+  - Built zero-dependency YAML frontmatter + `## Section` parser, shared 3-stage `MCP-Guard` poisoning/Unicode/shadowing scanner (`scan_untrusted_text`), `ETDI` SHA-256 tamper pinning, and 3-tier `L0 → L1 → L2` progressive disclosure (`SkillCatalog` + virtual `skill.<slug>` descriptors asserting `skill:<slug>:loaded`).
+  - Added **Playbook Prerequisite Dominance**, **Loaded-Skill Idempotence**, and the **Idle-Turn Skill Precision Guard** in `GoldilocksOptimizer` so playbook-gated tools (`db.migrate_prod`) automatically stay locked until their `SKILL.md` is hydrated, retire once loaded, and leak **0 skill tokens** on ordinary non-skill turns.
+  - **`just eval-skills` (500 tools + 60 clean skills + 3 poisoned + 1 live disk tamper):** `DumpAll = 123,808 tok` vs. **`Idle-L0 = 0` skill tools** and **`Matched-L1 = 66 tok` (`99.95%` saved)**, targeted `L2` section hydration (`54` vs `2,184` tok = `97.5%` section savings), **`6/6 (100.0%)` skill recall**, **`3/3` poisoned skills quarantined**, **`1/1` live disk tamper caught & hidden**, and Horn-clause playbook-first gating verified end-to-end.
+- **Standalone `tool-lattice serve` MCP `2025-03-26` + HTTP Router Daemon (`src/server.rs`, `src/main.rs`, `just serve`):**
+  - Pure-`std` multi-threaded TCP gateway speaking BOTH **MCP `2025-03-26` Streamable HTTP (`POST /mcp`, advertising ONLY 4 KV-cache-stable bridge meta-tools `lattice.plan`, `lattice.call`, `lattice.exec`, `lattice.state` over 563 backend tools+skills)** AND a clean **REST Control-Plane API** (`GET /health`, `POST /v1/{plan,call,tools/register,skills/hydrate,feedback,state}`, `GET /v1/state`).
+  - **`just eval-server` (50 real loopback TCP RPCs):** `P50 = 2.134 ms` (`MCP`), `P50 = 2.057 ms` (`REST`), `403` HTTP poisoning rejection, and live `2,831`-byte state export/import across fresh daemon instances (`fresh_daemon_recall=true`).
+- **Live 1.2B SLM End-to-End Verification (`src/v006_eval.rs`, `just eval-live-v006`):**
+  - **Task A (Live Daemon + Playbook-Gated Prod DB Migration, 563 tools+skills):** Live 1.2B SLM (`mivi-lfm25-instruct-exact-bench:latest`) hydrated `skill.prod_db_migration` on Turn 1 (`200` tok, `db.migrate_prod` locked), extracted `SAFE_TOKEN_9942` from the verified playbook, and executed `db.migrate_prod` cleanly on Turn 2 (`582` tok, `MIGRATION_APPLIED` — **`782` total tokens vs. ~236K DumpAll = `99.67%` reduction**).
+  - **Task B (`MiniScope` `vault-auditor` Sub-Harness + Cross-Agent IFC):** Child catalog pruned to **`1/503` tools (`99.8%`)**, 1.2B SLM invoked `vault.read_scoped_secret` in **`105` tokens (`2.20 s`)**, and parent Slack exfiltration of the returned `$child_vault_auditor_*` handle was structurally blocked (`Secret` taint conserved).
+- **WASM32/WASI P2 & CI Coverage:** All **19** zero-dependency core modules (including `delegation.rs` & `skills.rs`) compile with `-D warnings` into **`87 KB` `wasm32-unknown-unknown`** and **`312 KB` `wasm32-wasip2`**; test suite expanded from 49 → **55/55 passing tests** (`just ci` 100% green).
+
+---
+
 ## [0.0.5] - 2026-12-18
 
 ### Added — Pluggable Semantic/Neural Embedders, Confidence-Scaled Hybrid Fusion, Unified State Persistence & Real `wasm32`/`wasip2` Builds

@@ -1,4 +1,5 @@
 use std::env;
+use std::path::Path;
 
 use tool_lattice::bench::{
     build_benchmark_scenarios, build_realistic_catalog, run_ablation_suite, run_scale_benchmark,
@@ -7,6 +8,7 @@ use tool_lattice::bench::{
 use tool_lattice::embedder_eval::{
     run_embedder_comparison_benchmark, run_live_paraphrase_slm_eval,
 };
+use tool_lattice::embedders::SemanticConceptEmbedder;
 use tool_lattice::harness::ToolLattice;
 use tool_lattice::live_eval::{
     run_live_model_eval, run_live_model_eval_regimes, run_real_workspace_eval, LiveRegime,
@@ -16,7 +18,12 @@ use tool_lattice::online_codemode_eval::{
     run_codemode_benchmark, run_live_codemode_slm_eval, run_online_alignment_benchmark,
 };
 use tool_lattice::protocol_eval::{run_live_mcp_agent_bugfix, run_live_protocol_benchmark};
+use tool_lattice::server::{serve_forever, RouterState};
+use tool_lattice::skills::SkillCatalog;
 use tool_lattice::types::{ContextBudget, WorldState};
+use tool_lattice::v006_eval::{
+    run_delegation_benchmark, run_live_v006_slm_eval, run_server_benchmark, run_skills_benchmark,
+};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -138,6 +145,45 @@ fn main() {
                 }
             }
         }
+        "eval-delegation" => {
+            if let Err(e) = run_delegation_benchmark() {
+                eprintln!("eval-delegation error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-skills" => {
+            if let Err(e) = run_skills_benchmark() {
+                eprintln!("eval-skills error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-server" => {
+            if let Err(e) = run_server_benchmark() {
+                eprintln!("eval-server error: {e}");
+                std::process::exit(1);
+            }
+        }
+        "eval-live-v006" => {
+            let model = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("mivi-lfm25-instruct-exact-bench:latest");
+            let host = args.get(3).map(String::as_str).unwrap_or("127.0.0.1:11434");
+            match run_live_v006_slm_eval(model, host) {
+                Ok(true) => {}
+                Ok(false) => {
+                    eprintln!("eval-live-v006 did not pass all live checks");
+                    std::process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("eval-live-v006 error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "serve" => {
+            run_serve_cli(&args[2..]);
+        }
         "all" => {
             print_ablation(500);
             println!();
@@ -147,7 +193,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | eval-online | eval-codemode | eval-codemode-live [MODEL] [HOST] | eval-embedders [HOST] [MODEL] | eval-live-paraphrase [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
+                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | serve [--bind HOST:PORT] [--workspace DIR] [--skills-dir DIR] [--catalog N] | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST] | eval-protocols | eval-mcp-agent [MODEL] [HOST] | eval-online | eval-codemode | eval-codemode-live [MODEL] [HOST] | eval-embedders [HOST] [MODEL] | eval-live-paraphrase [MODEL] [HOST] | eval-delegation | eval-skills | eval-server | eval-live-v006 [MODEL] [HOST] | mcp-serve-stdio <WS> [--rug-pull-after=N]]"
             );
         }
     }
@@ -395,6 +441,66 @@ fn print_protocol_benchmark() {
             eprintln!("eval-protocols error: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+fn run_serve_cli(cli_args: &[String]) {
+    let mut bind = "127.0.0.1:8787".to_string();
+    let mut workspace = ".".to_string();
+    let mut skills_dir: Option<String> = None;
+    let mut catalog_size = 60usize;
+
+    let mut i = 0usize;
+    while i < cli_args.len() {
+        match cli_args[i].as_str() {
+            "--bind" if i + 1 < cli_args.len() => {
+                bind = cli_args[i + 1].clone();
+                i += 2;
+            }
+            "--workspace" if i + 1 < cli_args.len() => {
+                workspace = cli_args[i + 1].clone();
+                i += 2;
+            }
+            "--skills-dir" if i + 1 < cli_args.len() => {
+                skills_dir = Some(cli_args[i + 1].clone());
+                i += 2;
+            }
+            "--catalog" if i + 1 < cli_args.len() => {
+                if let Ok(n) = cli_args[i + 1].parse::<usize>() {
+                    catalog_size = n;
+                }
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+
+    let mut lattice = ToolLattice::new(&workspace)
+        .with_embedder(Box::new(SemanticConceptEmbedder));
+    if catalog_size > 0 {
+        for t in build_realistic_catalog(catalog_size) {
+            let _ = lattice.register_tool(t);
+        }
+    }
+
+    let mut skills = SkillCatalog::new();
+    if let Some(dir) = &skills_dir {
+        let rep = skills.load_directory(Path::new(dir), lattice.known_namespaces());
+        let _ = skills.sync_into_lattice(&mut lattice);
+        if !rep.quarantined_poisoned.is_empty() {
+            eprintln!(
+                "Warning: quarantined {} poisoned SKILL.md files from '{}'",
+                rep.quarantined_poisoned.len(),
+                dir
+            );
+        }
+    }
+    lattice.rebuild_index();
+
+    let state = RouterState::new(lattice, skills, WorldState::new());
+    if let Err(e) = serve_forever(&bind, state) {
+        eprintln!("serve error: {e}");
+        std::process::exit(1);
     }
 }
 

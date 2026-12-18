@@ -214,7 +214,7 @@ impl WorkingSetPlan {
 }
 
 /// Core mathematical solver implementing Round-4 Clause-Aware Goldilocks optimization.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub struct GoldilocksOptimizer {
     pub config: GoldilocksConfig,
     pub logic: LogicEngine,
@@ -410,11 +410,72 @@ impl GoldilocksOptimizer {
                 0.0
             };
 
-            let u = health * depth_factor * (0.86 * rel + 0.14 * trans + hyst);
+            // Loaded-Skill Idempotence (`v0.0.6`): once a virtual `skill.*` playbook's
+            // `skill:<slug>:loaded` effect is already present in `WorldState`, dampen its
+            // utility so it does not shadow the downstream execution tool it just unlocked.
+            let skill_loaded_factor = by_id
+                .get(id.as_str())
+                .map(|desc| {
+                    if desc.namespace == "skill"
+                        && !desc.add_effects.is_empty()
+                        && desc.add_effects.iter().all(|e| world.has(e))
+                    {
+                        0.15
+                    } else {
+                        1.0
+                    }
+                })
+                .unwrap_or(1.0);
+
+            let u =
+                health * depth_factor * skill_loaded_factor * (0.86 * rel + 0.14 * trans + hyst);
             if u > max_utility {
                 max_utility = u;
             }
             base_utility.insert(id.clone(), u);
+        }
+
+        // Playbook Prerequisite Dominance (`v0.0.6`): if a virtual `skill.*` tool is already
+        // a Horn-clause prerequisite of a high-utility reachable goal tool (and the atomic
+        // `[skill, goal]` bundle fits within `budget.max_tools`), suppress the skill as a
+        // standalone primary so the atomic bundle leads and `ReadyFrontier` surfaces the
+        // skill as ready while tracking the gated goal in `locked_goal_ids`.
+        let mut subsumed_skill_prereqs: BTreeSet<String> = BTreeSet::new();
+        let mut loaded_skills: BTreeSet<String> = BTreeSet::new();
+        for (id, desc) in &by_id {
+            if desc.namespace == "skill"
+                && !desc.add_effects.is_empty()
+                && desc.add_effects.iter().all(|e| world.has(e))
+            {
+                loaded_skills.insert((*id).to_string());
+            }
+        }
+        for (goal_id, &u) in &base_utility {
+            if u >= 0.45 * max_utility
+                && by_id
+                    .get(goal_id.as_str())
+                    .map(|d| d.namespace != "skill")
+                    .unwrap_or(false)
+            {
+                if let Some(feas) = feasibility_map.get(goal_id) {
+                    if !feas.prerequisites().is_empty()
+                        && feas.prerequisites().len() < budget.max_tools
+                    {
+                        for pre in feas.prerequisites() {
+                            if by_id
+                                .get(pre.as_str())
+                                .map(|d| d.namespace == "skill")
+                                .unwrap_or(false)
+                            {
+                                subsumed_skill_prereqs.insert(pre.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for pre_skill in &subsumed_skill_prereqs {
+            base_utility.remove(pre_skill);
         }
 
         let mut candidates: Vec<String> = base_utility
@@ -471,6 +532,11 @@ impl GoldilocksOptimizer {
                             let e = cmap.entry(id.clone()).or_insert(0.0);
                             *e = (*e + boost).clamp(0.0, 1.0);
                         }
+                    }
+                }
+                for loaded_id in &loaded_skills {
+                    if let Some(sc) = cmap.get_mut(loaded_id) {
+                        *sc *= 0.15;
                     }
                 }
                 cmap
@@ -551,6 +617,19 @@ impl GoldilocksOptimizer {
                     if !selected_set.contains(pre) && !prereqs_to_add.contains(pre) {
                         prereqs_to_add.push(pre.clone());
                     }
+                }
+
+                // Idle-Turn Skill Precision Guard (`v0.0.6`): do not attach a tangential
+                // `skill.*` playbook onto an already-satisfied non-skill turn unless the
+                // skill has strong direct relevance (`rel >= 0.52`).
+                if !selected_ids.is_empty()
+                    && by_id
+                        .get(cand_id.as_str())
+                        .map(|d| d.namespace == "skill")
+                        .unwrap_or(false)
+                    && *rel_map.get(cand_id).unwrap_or(&0.0) < 0.52
+                {
+                    continue;
                 }
 
                 // Multi-hop prerequisite gate: only pull a multi-tool chain for a high-utility goal tool.

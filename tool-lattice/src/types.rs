@@ -465,6 +465,11 @@ impl ToolAnnotations {
             output_integrity: Integrity::Untrusted,
         }
     }
+
+    pub fn with_scopes(mut self, scopes: &[&str]) -> Self {
+        self.required_scopes = scopes.iter().map(|s| (*s).to_string()).collect();
+        self
+    }
 }
 
 /// Normalized universal descriptor for every tool in `ToolLattice`.

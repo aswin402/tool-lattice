@@ -160,3 +160,28 @@ The call is dispatched directly through `ToolLattice::execute_calls` under $\ell
 - **Secret→Egress Blocked:** If any referenced `$v_j` carries `Confidentiality::Secret` and `external_egress(t)`, `IfcRuntime` rejects the pipeline before execution.
 - **Untrusted→Verified Hijack Blocked:** If any referenced `$v_j` carries `Integrity::Untrusted` and `min_input_integrity(t) > Untrusted`, `IfcRuntime` rejects the pipeline before execution.
 - **Output Label Inheritance:** Bound result `$out` receives $\ell_{\text{out}} = \ell_{\text{in}} \otimes (c_{\text{out}}(t), i_{\text{out}}(t))$.
+
+---
+
+## 9. Multi-Agent `MiniScope` Capability Meet & Cross-Agent Taint Conservation (`src/delegation.rs`, `src/security.rs`, v0.0.6)
+
+### Capability Product-Lattice Meet ($P \sqcap R$)
+Capabilities form the product lattice $\mathcal{L}_{\text{cap}} = (\mathcal{V}, \le) \times (\mathcal{D}, \le)$ where $\text{read} < \text{write} < \text{admin}$ and $d < *$ for every concrete domain $d$, augmented with explicit bottom sentinel $\bot = \text{"none:none"}$:
+
+$$\text{meet}(v_1{:}d_1,\; v_2{:}d_2) = \begin{cases} \min(v_1, v_2){:}d & \text{if } d = d_1 = d_2 \text{ or } d_1 = * \text{ (taking } d_2\text{)} \text{ or } d_2 = * \text{ (taking } d_1\text{)} \\ \text{undefined} & \text{otherwise} \end{cases}$$
+
+$$P \sqcap R = \begin{cases} \{\text{meet}(p, r) \mid p \in P, r \in R\} & \text{if non-empty} \\ \{\bot\} & \text{if } P \neq \emptyset \land R \neq \emptyset \land \text{disjoint} \end{cases}$$
+
+**Monotonicity Theorem:** For every derived child capability $c \in P \sqcap R$, $\text{satisfies}(P, c) \land \text{satisfies}(R, c)$, and $\text{Rules}_{\text{child}} = \text{Rules}_{\text{parent}} \cup \text{Rules}_{\text{deny/ask}}$ frozen immediately against runtime widening.
+
+### Cross-Agent IFC Taint Conservation & Verified Learning Merge-Back
+Each `DelegatedAgent` maintains a monotonic watermark $\omega_k \in \mathcal{L}_C \times \mathcal{L}_I$ initialized to $\omega_0 = \ell_{\text{handoff}}$ and updated after every batch execution via $\omega_{k+1} = \omega_k \otimes \ell_{\text{batch}}$. On completion, the child payload is stored in the parent's `IfcRuntime` under opaque handle `$child_<role>_<N>` stamped with $\omega_{\text{final}}$. Furthermore, child `OnlineToolAligner` traces merge back into the parent **if and only if** $i(\omega_{\text{final}}) \ge \text{Verified}$, preventing untrusted subagents from poisoning parent retrieval weights.
+
+---
+
+## 10. Playbook-First Progressive Skill Disclosure (`src/skills.rs`, `src/goldilocks.rs`, v0.0.6)
+
+Each verified `SKILL.md` playbook $m$ compiles to a zero-overhead L0 virtual tool $t_m = \text{skill}.\text{slug}(m)$ with `add_effects = ["skill:<slug>:loaded"]`. Three graph-theoretic rules ensure optimal 3-tier disclosure ($L0 \to L1 \to L2$):
+1. **Playbook Prerequisite Dominance:** If $t_m \in \text{Prereqs}(g)$ for any feasible high-utility goal $g$ ($u(g) \ge 0.45 u_{\max}$) whose atomic bundle fits within $k_{\max}$, $t_m$ is suppressed as a standalone primary so $[t_m, g]$ leads and `ReadyFrontier` exposes $t_m$ while tracking $g$ in `locked_goal_ids`.
+2. **Loaded-Skill Idempotence:** Once $\text{skill}{:}\text{slug}(m){:}\text{loaded} \in W_k$, both $u(t_m)$ and clause relevance $r_c(t_m)$ are damped by $0.15\times$ so the hydrated playbook retires cleanly in favor of the unlocked execution tool.
+3. **Idle-Turn Skill Precision Guard:** On non-empty turns ($|S| \ge 1$), tangential non-prerequisite skills require direct relevance $r(q, t_m) \ge 0.52$, guaranteeing $0$ skill tokens on unrelated turns.

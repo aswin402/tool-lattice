@@ -105,7 +105,27 @@ eval-embedders:
 eval-live-paraphrase MODEL=default_model HOST=default_host:
     forge run --release --manifest-path {{manifest}} -- eval-live-paraphrase "{{MODEL}}" "{{HOST}}"
 
-# Cross-compile core library (17 zero-dep modules) to real `wasm32-unknown-unknown` & `wasm32-wasip2` artifacts
+# REAL-WORLD TEST K: Role-scoped MiniScope multi-agent delegation & cross-agent IFC taint benchmark
+eval-delegation:
+    forge run --release --manifest-path {{manifest}} -- eval-delegation
+
+# REAL-WORLD TEST L: Progressive SKILL.md disclosure (60 skills + 3 poisoned + 1 live tamper + Horn playbook gate)
+eval-skills:
+    forge run --release --manifest-path {{manifest}} -- eval-skills
+
+# REAL-WORLD TEST M: Live standalone `tool-lattice serve` MCP Streamable HTTP + REST router daemon benchmark
+eval-server:
+    forge run --release --manifest-path {{manifest}} -- eval-server
+
+# REAL-WORLD TEST N: Live 1.2B SLM over live `tool-lattice serve` (Playbook-Gated DB Migration + MiniScope Sub-Agent)
+eval-live-v006 MODEL=default_model HOST=default_host:
+    forge run --release --manifest-path {{manifest}} -- eval-live-v006 "{{MODEL}}" "{{HOST}}"
+
+# Run standalone MCP `2025-03-26` Streamable HTTP + REST router daemon (`tool-lattice serve`)
+serve BIND="127.0.0.1:8787" WORKSPACE="." CATALOG="60":
+    forge run --release --manifest-path {{manifest}} -- serve --bind "{{BIND}}" --workspace "{{WORKSPACE}}" --catalog "{{CATALOG}}"
+
+# Cross-compile core library (19 zero-dep modules) to real `wasm32-unknown-unknown` & `wasm32-wasip2` artifacts
 build-wasm:
     mkdir -p tool-lattice/target/wasm32-unknown-unknown/release tool-lattice/target/wasm32-wasip2/release
     rustc +stable --edition 2021 --crate-name tool_lattice --crate-type rlib --target wasm32-unknown-unknown -C opt-level=3 -C panic=abort -D warnings tool-lattice/src/lib.rs --out-dir tool-lattice/target/wasm32-unknown-unknown/release
@@ -122,5 +142,5 @@ size:
 timings:
     cd tool-lattice && forge timings --release
 
-# Full local CI gate (lint + fast tests + offline benchmarks + MCP/UTCP + online + codemode + embedders + Python FFI + WASM)
-ci: lint test bench eval-protocols eval-online eval-codemode eval-embedders eval-ffi build-wasm
+# Full local CI gate (lint + fast tests + offline benchmarks + MCP/UTCP + online + codemode + embedders + delegation + skills + server + Python FFI + WASM)
+ci: lint test bench eval-protocols eval-online eval-codemode eval-embedders eval-delegation eval-skills eval-server eval-ffi build-wasm

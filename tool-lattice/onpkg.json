@@ -33,6 +33,11 @@
     "eval-ffi": "just eval-ffi",
     "eval-embedders": "just eval-embedders",
     "eval-live-paraphrase": "just eval-live-paraphrase",
+    "eval-delegation": "just eval-delegation",
+    "eval-skills": "just eval-skills",
+    "eval-server": "just eval-server",
+    "eval-live-v006": "just eval-live-v006",
+    "serve": "just serve",
     "build-wasm": "just build-wasm"
   },
   "sources": {

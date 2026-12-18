@@ -110,11 +110,15 @@ PREREQUISITE ORDER:
 | `src/mcp.rs` | Native MCP `2025-03-26` client (`McpStdioClient` + `McpStreamableHttpClient` JSON/SSE), schema/annotation converter, zero-trust `sync_descriptors_into_lattice`, built-in `mcp-serve-stdio` server |
 | `src/utcp.rs` | Proxy-free UTCP JSON manual loader (`/.well-known/utcp`) & direct HTTP/CLI executor (`UtcpExecutor`) |
 | `src/wire.rs` | Plane-0 `WireCommitment`, Plane-1 append-only `SessionEventLog`, `surfaceOp`, directional truncation |
-| `src/security.rs` | 3-stage `MCP-Guard` poisoning scanner, IFC taint + opaque `$ref_N` handles, `Progent` monotonic policy |
+| `src/security.rs` | 3-stage `MCP-Guard` poisoning scanner (`scan_untrusted_text`), IFC taint + opaque `$ref_N` / `$child_` handles, `Progent` monotonic policy, `MiniScope` capability lattice meet (`scope_meet`) & `PolicyEngine::derive_child` |
+| `src/delegation.rs` | Role-scoped multi-agent `MiniScope` sub-harnesses (`ChildRoleSpec`, `DelegatedAgent`, `spawn_child`, `ingest_child_outcome`), cross-agent IFC taint conservation & verified-only learning merge-back (WASM-native) |
+| `src/skills.rs` | Zero-trust progressive `SKILL.md` disclosure loader (`SkillCatalog`, YAML frontmatter + `## Section` parser, `MCP-Guard` + `ETDI` SHA-256 tamper pinning, L0→L1→L2 hydration, native directory scanner) |
+| `src/server.rs` | Standalone zero-dep `tool-lattice serve` MCP `2025-03-26` Streamable HTTP (`POST /mcp`, 4 KV-stable bridge meta-tools) + REST control-plane daemon (`/health`, `/v1/*`) |
 | `src/scheduler.rs` | `RwLock` lock-partitioned parallel-read / exclusive-write batch scheduler (with deterministic single-threaded `wasm32` fallback) |
-| `src/harness.rs` | Unified `ToolLattice` facade (`with_embedder`, `export_learned_state_json` / `import_learned_state_json`) |
+| `src/harness.rs` | Unified `ToolLattice` facade (`with_embedder`, `with_shared_embedder`, `execute_calls_labeled`, `export_learned_state_json` / `import_learned_state_json`) |
 | `src/bench.rs` | Reproducible 7-variant offline ablation suite, 60→2,500-tool scaling benchmark, 10-attack security suite |
 | `src/live_eval.rs` | Live Ollama/OpenAI 5-regime SLM/LLM benchmark (`eval-live`) + real OS workspace evaluator (`eval-workspace`) |
 | `src/protocol_eval.rs` | Multi-protocol live benchmark (`eval-protocols`: MCP `stdio` + Streamable HTTP SSE + UTCP Direct + live rug-pull test) & 4-turn autonomous live SLM MCP bug-fix loop (`eval-mcp-agent`) |
 | `src/online_codemode_eval.rs` | Online org-jargon adaptation benchmark (`eval-online`) + sandboxed Code-Mode offline & live 1.2B SLM suites (`eval-codemode`, `eval-codemode-live`) |
 | `src/embedder_eval.rs` | Pluggable embedder comparison (`eval-embedders`) + live 1.2B SLM 6-task zero-overlap paraphrase benchmark (`eval-live-paraphrase`) |
+| `src/v006_eval.rs` | Multi-agent delegation (`eval-delegation`), progressive `SKILL.md` (`eval-skills`), live router daemon (`eval-server`), and live 1.2B SLM end-to-end (`eval-live-v006`) suites |
