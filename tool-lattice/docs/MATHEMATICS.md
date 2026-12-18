@@ -21,7 +21,25 @@ For a candidate tool $t$ passing static mode (`!read_only_mode || t.read_only`) 
 - Otherwise, let $M = \Phi(t) \setminus W$. Backward chaining resolves each $p \in M$ recursively up to depth $D_{\max}=3$ with cycle prevention ($t \notin \text{Visiting}$), choosing the enabler chain minimizing lexicographic tuple $(\text{depth}, |\text{chain}|, \text{cost\_tier})$.
 - If any $p \in M$ has no valid enabler chain, $\text{Feasibility}(t) = \text{Blocked}$ and $t$ is **masked out before optimization** (0 wasted tokens, 0 impossible calls).
 
-**SLM = LLM Parity Guarantee:** Zero-lexical-overlap prerequisites (e.g., `docs.publish_release_notes` requiring `ci.verify_pipeline` and `vault.unlock_signing_key`) are resolved deductively in Rust and handed to the model as a ready, topologically sorted execution chain on Turn 1.
+**SLM = LLM Parity Guarantee:** Zero-lexical-overlap prerequisites (e.g., `docs.publish_release_notes` requiring `ci.verify_pipeline` and `vault.unlock_signing_key`) are resolved deductively in Rust and enforced turn-by-turn via Dynamic Ready-Frontier Gating.
+
+### Dynamic Ready-Frontier Prerequisite Gating (`WorkingSetPlan::ready_frontier`, v0.0.2)
+Live 1.2B SLM experiments (Round 6) showed that exposing a *not-yet-ready* dependent goal tool alongside its ready prerequisites causes attention hijack: small models ignore prose ordering instructions and eagerly invoke the lexically-closest goal tool on Turn 1.
+
+Given the optimal Goldilocks working set $S^* = S_{\text{primary}} \cup S_{\text{prereq}}$ and current world state $W_k$ at turn $k$, define:
+- **Ready predicate:** $\text{ready}(t, W_k) \iff \Phi(t) \subseteq W_k$
+- **Satisfied-prerequisite predicate:** $\text{done}_{\text{pre}}(t, W_k) \iff t \in S_{\text{prereq}} \;\land\; \Delta^+(t) \ne \emptyset \;\land\; \Delta^+(t) \subseteq W_k$
+
+The **Executable Ready Frontier** exposed to the model on turn $k$ is:
+
+$$F^*(S^*, W_k) = \big\{ t \in S^* \;\big|\; \text{ready}(t, W_k) \;\land\; \neg \text{done}_{\text{pre}}(t, W_k) \big\}$$
+
+with locked downstream set $L(S^*, W_k) = \{ t \in S^* \mid \neg \text{ready}(t, W_k) \}$.
+
+**Three Structural Guarantees:**
+1. **Out-of-order calls are structurally impossible:** Dependent tools $t \in L(S^*, W_k)$ are hidden until $\Phi(t) \subseteq W_k$.
+2. **Redundant prerequisite loops are eliminated:** Once a prerequisite's effects enter $W_k$, $\text{done}_{\text{pre}}(t, W_k)$ prunes it from subsequent turns.
+3. **Pink-Elephant Opacity (Round 7 Discovery):** Downstream locked tool identifiers in $L(S^*, W_k)$ are *never* echoed by name into text prompts—only the opaque count $|L|$ is shown—preventing autoregressive attention from copying locked IDs into premature calls.
 
 ---
 
@@ -101,3 +119,13 @@ Every tool call $(t, \text{args})$ must satisfy two structural invariants:
 1. **Non-Exfiltration (Anti-Lethal-Trifecta):** $\text{external\_egress}(t) \implies c_{\text{eff}}(\text{args}) < \text{Secret}$.
 2. **Control-Flow Integrity:** $i_{\text{eff}}(\text{args}) \ge \text{min\_input\_integrity}(t)$.
 3. **Monotonic Policy Confinement (`Progent`):** Once frozen at user-intent time ($P_0$), any runtime policy update $P_k \to P_{k+1}$ must satisfy $\text{Allowed}(P_{k+1}) \subseteq \text{Allowed}(P_k)$ (no new `Allow` rules or granted scopes may be added mid-session).
+
+---
+
+## 6. Postel's Law for Model-Agnostic Wire Parsing & Safe Canonicalization (`src/compiler.rs`, `src/json_parse.rs`)
+
+Live evaluation on small models revealed three deterministic failure classes that are cleanly resolved at the wire/canonicalizer boundary without model-specific hacks:
+
+1. **Strict Emit Prompt, Liberal Polyglot Parse:** Prompting with *one* canonical call format eliminates syntax chimera blending on SLMs, while the zero-dependency polyglot parser deterministically accepts JSON envelopes (including lenient regex escapes `\s`/`\.` and trailing commas), Pythonic calls (`<|tool_call_start|>[tool(k="v")]<|tool_call_end|>`), and hybrid calls (`tool({...})`).
+2. **Unambiguous Identifier Resolution (`resolve_tool_id`):** Resolves case drift, separator substitution (`orders_get_order` $\to$ `orders.get_order`), and bare suffixes (`refund_order` $\to$ `orders.refund_order`) **if and only if** the match is unique within the active frontier $F^*(S^*, W_k)$; ambiguous matches are always rejected.
+3. **Safety-Stratified Argument Canonicalization:** Singleton-array wrapping (`[2500]` $\to$ `2500`) and relative workspace paths auto-recover cleanly; numeric clamping to $[\min, \max]$ is permitted **strictly** for optional parameters on `read_only` tools (e.g., `ttl_sec`, `limit`), whereas required parameters and mutating/financial tools (e.g., `orders.refund_order.amount_cents`) strictly reject out-of-range inputs.

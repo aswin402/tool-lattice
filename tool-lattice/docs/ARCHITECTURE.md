@@ -23,17 +23,17 @@ flowchart TB
     subgraph L3["Layer 3 — Formal Logic & Goldilocks Optimizer (logic.rs, goldilocks.rs)"]
         G1["WorldState Precondition Lattice + MiniScope Hierarchy + Lazy Horn-Clause Backward Chaining"]
         G2["Clause + Aspect Submodular Facility Location + Jevons-Invariant Cognitive Penalty"]
-        G3["Atomic Prerequisite Bundles + Leskovec Anchor + Adaptive Marginal-Gain Stopping"]
+        G3["Atomic Prerequisite Bundles + Dynamic Ready-Frontier Gating F*(S*, W) + Opaque Lock Banner"]
     end
 
-    subgraph L4["Layer 4 — Compact Compiler & Two-Plane KV-Cache Wire (compiler.rs, wire.rs)"]
-        W1["Deterministic TSCG Schema Compiler (~60% Token Compression + input_examples + [PRE]/[NOT])"]
+    subgraph L4["Layer 4 — Compact Compiler & Two-Plane KV-Cache Wire (compiler.rs, wire.rs, json_parse.rs)"]
+        W1["Deterministic TSCG Frontier Compiler (~60% Compression) + Universal Polyglot Call Parser"]
         W2["Plane 0: SHA-256 Pinned Immutable Core Prefix (WireCommitment -> 100% KV-Cache Hit Rate)"]
         W3["Plane 1: Append-Only SessionEventLog + surfaceOp Projection + V3.2 Turn-Scoped Reasoning"]
     end
 
     subgraph L5["Layer 5 — Argument Canonicalizer & Security Kernel (compiler.rs, security.rs)"]
-        S1["SLM-Friendly Argument Canonicalizer (Coercion · Case-Insensitive Enums · Path Traversal Block)"]
+        S1["SLM-Friendly Canonicalizer (Bare-Name Resolve · Singleton Unwrap · Read-Only Cap Clamp · Path Guard)"]
         S2["Monotonic Argument Policy Engine (Deny > Ask > Allow · Progent Freeze)"]
         S3["IFC Product Lattice + Opaque $ref_N Handles (Lethal Trifecta Defense)"]
     end
@@ -99,10 +99,12 @@ PREREQUISITE ORDER:
 | `src/index.rs` | Inverted-posting multi-field BM25+, CountSketch TDWA embedder, clause splitter, distinguishing negation |
 | `src/logic.rs` | Symbolic precondition lattice, `MiniScope` subsumption, bounded Horn-clause backward chaining |
 | `src/graph.rs` | Online Markov transition graph + Beta-Bernoulli Bayesian reliability circuit breaker |
-| `src/goldilocks.rs` | Clause-aware Jevons-invariant submodular working-set optimizer + Leskovec anchor |
-| `src/compiler.rs` | Deterministic TSCG compact schema compiler + SLM-friendly argument canonicalizer |
+| `src/goldilocks.rs` | Clause-aware Jevons-invariant submodular optimizer + Dynamic Ready-Frontier Gating `F*(S*, W)` |
+| `src/compiler.rs` | Deterministic TSCG frontier compiler, Universal Polyglot Call Parser, unambiguous bare-name resolver, safety-stratified canonicalizer |
+| `src/json_parse.rs` | Zero-dependency strict RFC 8259 & lenient SLM JSON parser (regex escapes, trailing commas) |
 | `src/wire.rs` | Plane-0 `WireCommitment`, Plane-1 append-only `SessionEventLog`, `surfaceOp`, directional truncation |
 | `src/security.rs` | 3-stage `MCP-Guard` poisoning scanner, IFC taint + opaque `$ref_N` handles, `Progent` monotonic policy |
 | `src/scheduler.rs` | `RwLock` lock-partitioned parallel-read / exclusive-write batch scheduler |
 | `src/harness.rs` | Unified `ToolLattice` facade combining all 6 layers |
-| `src/bench.rs` | Reproducible 7-variant ablation suite, 60→2,500-tool scaling benchmark, 10-attack security suite |
+| `src/bench.rs` | Reproducible 7-variant offline ablation suite, 60→2,500-tool scaling benchmark, 10-attack security suite |
+| `src/live_eval.rs` | Pure `std::net::TcpStream` HTTP/1.1 live Ollama/OpenAI 5-regime SLM/LLM benchmark (`eval-live`) + real OS workspace evaluator (`eval-workspace`) |

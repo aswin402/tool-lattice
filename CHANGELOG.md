@@ -6,6 +6,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [0.0.2] - 2026-12-18
+
+### Added — Real-World Live SLM Harness, Ready-Frontier Gating, Polyglot Wire & Forge/Just Toolchain
+- **Forge + Just Developer Workflow (`justfile`, `tool-lattice/onpkg.json`):**
+  - Migrated all build, lint, fast test, benchmark, profiling, and live evaluation workflows from `cargo` to **`forge`** wrapped in a root [`justfile`](justfile) (`just check`, `just lint`, `just test`, `just bench`, `just eval-live`, `just eval-workspace`, `just ci`).
+- **Zero-Dependency Live Model & OS Workspace Evaluation (`src/json_parse.rs`, `src/live_eval.rs`, `src/main.rs`):**
+  - Pure-Rust strict RFC 8259 + lenient SLM JSON parser (`parse_json`, `parse_json_lenient`, `parse_json_prefix_lenient`, `extract_first_json_object`) surviving unescaped regex slashes (`\s`, `\.`), single quotes, and trailing commas.
+  - Pure `std::net::TcpStream` HTTP/1.1 client for Ollama/OpenAI-compatible `/api/chat` (`eval-live`) benchmarking 5 regimes head-to-head (`ManyTools-40`, `Minimal-3`, `NaiveTopK-10`, `ToolLattice-Native`, `ToolLattice-TSCG`) across 8 stateful tasks from a 500-tool catalog.
+  - Real OS temp-workspace evaluator (`eval-workspace`) executing live `fs::read_to_string`, frozen monotonic `.env` protection, live `MCPTox` poisoned-tool quarantine verification, and real `rustc --test` execution driven by a live local SLM.
+- **Dynamic Ready-Frontier Prerequisite Gating (`WorkingSetPlan::ready_frontier` in `src/goldilocks.rs`, `TurnPlan` in `src/harness.rs`):**
+  - Projects the full Goldilocks working set $S^*$ onto the active `WorldState` frontier $F^*(S^*, W_k) = \{t \in S^* \mid \Phi(t) \subseteq W_k \land \neg\text{done}_{\text{pre}}(t, W_k)\}$, making out-of-order dependent tool calls and redundant prerequisite loops structurally impossible while preserving 100% Plane-0 KV-cache stability.
+  - Added `render_frontier_block` with **Opaque Locked-Step Banners** (zero "Pink-Elephant" locked tool identifier leakage).
+- **Universal Polyglot Tool-Call Parser, Unambiguous Resolver & Safety-Stratified Canonicalizer (`src/compiler.rs`):**
+  - `parse_model_tool_calls`: deterministically parses JSON envelopes (including flat args & lenient regex escapes), Pythonic `<|tool_call_start|>[tool.id(k="v")]<|tool_call_end|>` batches (safely handling nested parens inside quoted SQL strings), and hybrid `tool.id({...})` calls while rejecting plain prose.
+  - `resolve_tool_id`: resolves exact, case-insensitive, separator-normalized (`orders_get_order` → `orders.get_order`), and unique bare-suffix (`refund_order` → `orders.refund_order`) tool IDs without ever guessing on ambiguity.
+  - Canonicalizer upgrades: singleton-array unwrapping (`[2500]` → `2500`) for scalar parameters, and safe numeric bound clamping strictly restricted to optional parameters on `read_only` tools (required & mutating/financial parameters remain strictly rejected).
+  - Expanded automated test suite from 28 → **35 passing tests** (`just lint` = 0 warnings).
+
+### Live Real-World 1.2B SLM Discoveries & Benchmarks (Rounds 6 → 7b)
+- Evaluated live on **`mivi-lfm25-instruct-exact-bench:latest`** (1.2B Q4_K_M, 730 MB CPU via Ollama, 500-tool catalog, 8 stateful tasks):
+  - **`ToolLattice-Native`:** **`100.0%` Done (8/8)**, **`100.0%` Turn-1 Accuracy (8/8)**, **`0.0%` Traps**, **`0` Crashes**, **`373` avg prompt tokens**, **`1,213 ms` avg wall time**, **`4` live canonicalizer saves** — achieving **2× completion**, **21.2× fewer tokens**, and **16.9× lower latency** vs. `ManyTools-40` (`50.0%` Done / `37.5%` Turn-1 / `7,891` tok / `20,533 ms` / 1 server crash), **8× completion** vs. `Minimal-3` (`12.5%` Done / `12.5%` Traps), and **+37.5 pp Turn-1 / 6.0× fewer tokens / 12.2× faster** vs. `NaiveTopK-10` (`87.5%` Done / `62.5%` Turn-1 / `2,230` tok / `14,827 ms`).
+  - **`ToolLattice-TSCG` (pure text wire, zero native tool API):** improved from `62.5% / 50.0%` (Round 6) → **`87.5%` Done / `87.5%` Turn-1** at **`443` avg prompt tokens** and **`3,381 ms`** (`5.0×` fewer tokens & `4.4×` faster than `NaiveTopK-10`), completing the 3-step zero-lexical-overlap release chain in 3 turns.
+- **Empirical SLM Discoveries Logged (`tool-lattice/docs/EXPERIMENT_LOG.md`):**
+  - **Discovery #9:** Simultaneous exposure of unready dependent tools hijacks SLM Turn-1 attention → fixed structurally by Dynamic Ready-Frontier Gating.
+  - **Discovery #10:** Hard-rejecting soft optional read-only limits (`ttl_sec: 3600 > 600`) wastes SLM turns on prose apologies → fixed via safety-stratified optional read-only clamping.
+  - **Discovery #11:** SLMs emit polyglot call formats (Pythonic `<|tool_call_start|>[...]`, bare names, regex escapes, singleton arrays) → fixed via Universal Polyglot Call Parser + Canonicalizer.
+  - **Discovery #12 ("Pink-Elephant" Token Leakage):** Naming locked tools (`LOCKED: orders.refund_order`) in text prompts causes SLMs to copy locked IDs prematurely → fixed with opaque locked-step counts.
+  - **Discovery #13 (Format Chimera Blending):** Offering two output syntax options in an SLM system prompt induces blended invalid calls → fixed via Postel's Law (single strict emit prompt, liberal polyglot parser).
+- **Real OS Workspace Check (`just eval-workspace`):** Passed all 6 real-world checks (live `MCPTox` quarantine before model exposure, `2/200` tools @ `100%` KV-cache, real `fs::read_to_string` with auto-resolved workspace path, frozen monotonic `.env` block, and real `rustc --test` execution).
+
+---
+
 ## [0.0.1] - 2026-12-18
 
 ### Research & Landscape Synthesis

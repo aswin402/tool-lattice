@@ -15,24 +15,29 @@
   },
   "project": {
     "name": "tool-lattice",
-    "package_manager": "cargo",
+    "package_manager": "forge",
     "runtime": "rust",
     "stack": "rust-cli"
   },
   "scripts": {
-    "build": "cargo build --release",
-    "dev": "cargo run --",
-    "test": "cargo test"
+    "build": "just build-release",
+    "dev": "just demo",
+    "test": "just test",
+    "lint": "just lint",
+    "bench": "just bench",
+    "eval-live": "just eval-live"
   },
   "sources": {
     "directories": [
       "src",
-      "docs"
+      "docs",
+      "tests"
     ],
     "file_patterns": [
       "*.md",
       "*.rs",
-      "*.toml"
+      "*.toml",
+      "justfile"
     ],
     "files": [
       "Cargo.toml",

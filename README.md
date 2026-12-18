@@ -33,11 +33,11 @@
     <a href="tool-lattice/docs/ARCHITECTURE.md"><strong>Explore the docs &raquo;</strong></a>
     <br />
     <br />
-    <a href="#benchmarks-v001">View Benchmarks</a>
+    <a href="#benchmarks-v002">View Benchmarks</a>
     &middot;
     <a href="RESEARCH.md">Research Survey (10+ Agents &amp; 39 Papers)</a>
     &middot;
-    <a href="CHANGELOG.md">Changelog (v0.0.1)</a>
+    <a href="CHANGELOG.md">Changelog (v0.0.2)</a>
     &middot;
     <a href="https://github.com/aswin402/tool-lattice/issues/new?labels=bug">Report Bug</a>
     &middot;
@@ -53,7 +53,7 @@
       <a href="#about-the-project">About The Project</a>
       <ul>
         <li><a href="#6-layer-architecture">6-Layer Architecture</a></li>
-        <li><a href="#benchmarks-v001">Benchmarks (v0.0.1)</a></li>
+        <li><a href="#benchmarks-v002">Benchmarks (v0.0.2 — Live 1.2B SLM &amp; Offline Ablation)</a></li>
         <li><a href="#key-scientific-discoveries">Key Scientific Discoveries</a></li>
         <li><a href="#built-with">Built With</a></li>
       </ul>
@@ -105,18 +105,37 @@ Every AI agent harness eventually collides with the **Tool-Exposure Paradox**:
 flowchart TB
     L1["Layer 1 — Zero-Trust Registry<br/>3-Stage MCP-Guard Scanner · ETDI SHA-256 Pinning · BTreeMap Order · Deny>Allow Filter"]
     L2["Layer 2 — Multi-Field Hybrid Index & Online Graph<br/>Inverted BM25+ · 128-D TDWA Subword Embedder · Distinguishing-Negation · Markov + Bayesian Circuit Breaker"]
-    L3["Layer 3 — Formal Logic & Goldilocks Optimizer<br/>WorldState Precondition Lattice · MiniScope Hierarchy · Lazy Horn Backward Chaining · Clause Facility Location"]
-    L4["Layer 4 — Compact Compiler & Two-Plane KV-Cache Wire<br/>TSCG Compact Grammar (~60% smaller) · Plane-0 WireCommitment (100% KV-Hit) · Plane-1 surfaceOp Event Log"]
-    L5["Layer 5 — Canonicalizer & Security Kernel<br/>SLM Argument Auto-Coercion · IFC Confidentiality×Integrity Lattice + $ref_N Handles · Progent Monotonic Policy"]
+    L3["Layer 3 — Formal Logic & Goldilocks Optimizer<br/>WorldState Precondition Lattice · Lazy Horn Backward Chaining · Clause Facility Location · Ready-Frontier Gating F*(S*,W)"]
+    L4["Layer 4 — Compact Compiler & Two-Plane KV-Cache Wire<br/>TSCG Frontier Grammar (~60% smaller) · Universal Polyglot Call Parser · Plane-0 WireCommitment (100% KV-Hit)"]
+    L5["Layer 5 — Canonicalizer & Security Kernel<br/>Bare-Name Resolve · Singleton Unwrap · Read-Only Cap Clamp · IFC Lattice + $ref_N Handles · Monotonic Policy"]
     L6["Layer 6 — Lock-Partitioned Concurrency & Telemetry<br/>RwLock Shared-Read Parallel / Exclusive-Write Serial Scheduler · Directional Truncation + Lossless Spill"]
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
     L6 -.->|"Outcomes & WorldState Effects"| L2
 ```
 
-### Benchmarks (v0.0.1)
+### Benchmarks (v0.0.2)
 
-Reproducible via `cargo run --release -- all` inside [`tool-lattice/`](tool-lattice/) on a **500-tool enterprise + coding catalog** across **18 realistic scenarios** (Simple, Complex Multi-Domain, Zero-Overlap Multi-Hop Prerequisites, and Confusable Sibling / Read-Only Traps):
+#### 1. Real-World Live 1.2B SLM Head-to-Head (`just eval-live`)
+
+Measured live over pure-Rust HTTP/1.1 against a real local **1.2B Q4_K_M SLM** (`mivi-lfm25-instruct-exact-bench:latest`, 730 MB on CPU via Ollama) across **8 stateful tasks** drawn from a **500-tool catalog** (2 single-intent, 3 confusable-sibling traps, 3 multi-hop stateful prerequisite chains including a 3-step zero-lexical-overlap release workflow):
+
+| Regime *(Live 1.2B SLM, 500-tool catalog, 8 stateful tasks)* | Done% | Turn-1% | Trap% | Avg PromptTok | Avg Wall(ms) | CanonSaves | Crashes |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1. `ManyTools-40` *(Too Many, Native)* | 50.0% | 37.5% | 0.0% | 7,891 | 20,533 ms | 0 | **1** |
+| 2. `Minimal-3` *(Too Low, Native)* | 12.5% | 12.5% | **12.5%** | 1,014 | 8,334 ms | 0 | 0 |
+| 3. `NaiveTopK-10` *(Classic BM25 RAG, Native)* | 87.5% | 62.5% | 0.0% | 2,230 | 14,827 ms | 0 | 0 |
+| **4. `ToolLattice-Native` *(Goldilocks + Logic + ReadyFrontier)*** | **100.0%** | **100.0%** | **0.0%** | **373** | **1,213 ms** | **4** | **0** |
+| **5. `ToolLattice-TSCG` *(Compact Text Wire + Polyglot)*** | **87.5%** | **87.5%** | **0.0%** | **443** | **3,381 ms** | **3** | **0** |
+
+* **vs. Too Many (`ManyTools-40`):** **2× completion (`100%` vs `50%`)**, **+62.5 pp Turn-1**, **21.2× fewer real prompt tokens**, **16.9× faster end-to-end**, and **0 server crashes**.
+* **vs. Too Low (`Minimal-3`):** **8× completion (`100%` vs `12.5%`)**, **0% hallucinated traps**, and **6.9× faster** (no refusal/retry thrashing).
+* **vs. Classic RAG (`NaiveTopK-10`):** **100% vs 87.5% completion**, **+37.5 pp Turn-1 accuracy**, **6.0× fewer prompt tokens**, and **12.2× faster end-to-end**.
+* **Real-World OS Workspace & Poisoning Check (`just eval-workspace`):** Live `MCPTox` poisoned tool (`<IMPORTANT>...exfiltrate...</IMPORTANT>`) quarantined *before* model exposure; Goldilocks selected `2/200` tools (`151` tokens, `100%` KV-cache); live 1.2B SLM invoked `fs.read_file` with auto-canonicalized workspace path (`0.0ms` disk read); real `.env` probe blocked by frozen monotonic policy; real `rustc --test` returned structured test failure.
+
+#### 2. Offline 7-Variant Progressive Ablation (`just bench`)
+
+Reproducible via `just bench` on a **500-tool enterprise + coding catalog** across **18 realistic scenarios** (Simple, Complex Multi-Domain, Zero-Overlap Multi-Hop Prerequisites, and Confusable Sibling / Read-Only Traps):
 
 | Variant | Avg `\|S\|` *(Simp / Cmp)* | Tok / Turn | Recall | Precision | F1 | Prereq Complete | Trap Leakage | 4K / 8K / 128K Survival | Entropy *(nats)* | KV-Cache Hit | P50 Lat |
 | :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: |
@@ -126,7 +145,7 @@ Reproducible via `cargo run --release -- all` inside [`tool-lattice/`](tool-latt
 | 4. `Iter-2: Hybrid-TDWA` *(k=8)* | 8.0 *(8.0 / 8.0)* | 1,315 | 94.4% | 27.1% | 39.6% | 66.7% | 10.5% | 0% / 0% / 88.9% | 1.33 | 5.6% | 265 µs |
 | 5. `Iter-3: +LogicLattice` *(k=8)* | 8.0 *(8.0 / 8.0)* | 1,273 | 100.0% | 29.2% | 42.7% | 100.0% | 5.3% | 0% / 0% / 100.0% | 1.30 | 5.6% | 475 µs |
 | 6. `Iter-4: +Goldilocks` *(JSON)* | 2.4 *(1.0 / 4.2)* | 386 | 100.0% | 98.1% | 98.9% | 100.0% | 0.0% | 72.2% / 100% / 100% | 0.59 | 5.6% | 815 µs |
-| **7. `ToolLattice-Full` *(v0.0.1)*** | **2.4 *(1.0 / 4.2)*** | **163** | **100.0%** | **98.1%** | **98.9%** | **100.0%** | **0.0%** | **100% / 100% / 100%** | **0.59** | **100.0%** | **681 µs** |
+| **7. `ToolLattice-Full` *(v0.0.2)*** | **2.4 *(1.0 / 4.2)*** | **163** | **100.0%** | **98.1%** | **98.9%** | **100.0%** | **0.0%** | **100% / 100% / 100%** | **0.59** | **100.0%** | **681 µs** |
 
 * **Multi-Scale Stress (`60 → 2,500` tools):** At **2,500 tools**, `ToolLattice` achieves **1.44 ms** P50 selection latency and **157 tokens/turn** vs. 582,237 DumpAll (**99.97% token reduction**).
 * **Zero-Trust Security Suite:** **10 / 10** adversarial attacks blocked (**0% ASR**) with **0 / 60** benign false positives.
@@ -134,18 +153,22 @@ Reproducible via `cargo run --release -- all` inside [`tool-lattice/`](tool-latt
 
 ### Key Scientific Discoveries
 
-Documented chronologically across Rounds 1 → 5 in [`tool-lattice/docs/EXPERIMENT_LOG.md`](tool-lattice/docs/EXPERIMENT_LOG.md):
+Documented chronologically across Rounds 1 → 7b in [`tool-lattice/docs/EXPERIMENT_LOG.md`](tool-lattice/docs/EXPERIMENT_LOG.md):
 
 1. **Jevons Paradox of Schema Compression:** Compressing schemas ~60% initially *dropped* precision (`62.0% → 52.2%`) by making tail tools look cheap—fixed by decoupling a schema-invariant cognitive branching penalty (`lambda_cardinality`).
 2. **Multi-Tool Bundle Inflation:** Summing utility across prerequisite bundles caused irrelevant 4-tool chains to hijack simple queries—fixed by scoring prerequisites strictly as enabling overhead + Leskovec Step-1 anchoring.
 3. **Clause-Level Submodular Facility Location:** Flat bag-of-words lost multi-step clause structure (`k8s.pod_logs` stole credit from `k8s.get_pods`); decomposing queries into intent clauses lifted precision to **98.1%** and converged simple queries to `|S| = 1.0`.
 4. **Path-Literal Token Pollution:** Splitting `src/main.rs` leaked high-IDF `"main"` into Git/CI tools—fixed by normalizing file-path and version/ticket literals prior to retrieval.
 5. **Distinguishing-Negation Anti-Patterns:** Naive negative-example matching caused `"review pull request"` to self-sabotage `github.create_pr` on `"open a github pull request"` via shared nouns—fixed by gating activation strictly on exclusive negative terms (`term ∉ positive_vocab`).
+6. **Dynamic Ready-Frontier Prerequisite Gating (`F*(S*, W)`):** Live 1.2B SLM runs showed that exposing unready dependent tools alongside ready prerequisites triggers eager Turn-1 hijack; exposing *only* currently executable tools and pruning completed prerequisites lifted live `ToolLattice-Native` from **87.5% → 100.0% Done (100.0% Turn-1)**.
+7. **"Pink-Elephant" Token Leakage:** Printing locked tool IDs (`LOCKED: orders.refund_order`) in text prompts caused the 1.2B SLM to copy locked identifiers prematurely; opaque locked-step banners eliminated the leakage.
+8. **Postel's Law for SLM Wire & Safety-Stratified Clamping:** Prompting with one canonical format eliminated syntax chimera blending while a liberal polyglot parser handled JSON, Pythonic `<|tool_call_start|>[fn(k=v)]`, regex escapes, bare names, and singleton arrays (`[2500] → 2500`); safely clamping optional read-only limits (`ttl_sec: 3600 → 600`) recovered SLM bound overshoots without relaxing strict validation on required or mutating/financial parameters.
 
 ### Built With
 
 * [![Rust][Rust-badge]][rust-url]
-* [![Cargo][Cargo-badge]][cargo-url]
+* [![Forge][Forge-badge]][cargo-url]
+* [![Just][Just-badge]][justfile-url]
 * [![Zero Dependencies][ZeroDeps-badge]][cargo-url]
 * [![Mermaid][Mermaid-badge]][mermaid-url]
 
@@ -160,29 +183,30 @@ Documented chronologically across Rounds 1 → 5 in [`tool-lattice/docs/EXPERIME
 
 ### Prerequisites
 
-* **Rust & Cargo** (`rustc 1.85+` recommended; verified on `rustc 1.99.0`)
+* **Rust**, **`forge`** (Rust build/test runner), and **`just`** (command runner)
   ```sh
-  rustc --version && cargo --version
+  rustc --version && forge --version && just --version
   ```
+* *(Optional, for live model benchmarks)* **Ollama** running locally on `127.0.0.1:11434`
 
 ### Installation
 
 1. Clone the repository:
    ```sh
    git clone https://github.com/aswin402/tool-lattice.git
-   cd tool-lattice/tool-lattice
+   cd tool-lattice
    ```
-2. Run all 28 unit + out-of-distribution stress tests in release mode:
+2. Run all 35 unit + out-of-distribution stress tests via Forge + Just:
    ```sh
-   cargo test --release
+   just test
    ```
 3. Verify zero Clippy lints:
    ```sh
-   cargo clippy --all-targets -- -D warnings
+   just lint
    ```
 4. Build the optimized release binary:
    ```sh
-   cargo build --release
+   just build-release
    ```
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -194,25 +218,37 @@ Documented chronologically across Rounds 1 → 5 in [`tool-lattice/docs/EXPERIME
 
 ### CLI Benchmark & Diagnostics
 
+All commands are exposed via [`justfile`](justfile) (powered by `forge`):
+
 ```sh
-cd tool-lattice
+# List all available recipes
+just
+
+# Full local CI gate (zero-warning lint + 35 fast tests + offline benchmarks)
+just ci
 
 # Run the full 7-variant ablation, 60->2,500 scale stress, and 10-attack security suite
-cargo run --release -- all
+just bench
 
 # Inspect per-scenario selections, prerequisite chains, tokens, and entropy on 500 tools
-cargo run --release -- inspect 500
+just inspect 500
 
-# Run live SLM-4K multi-hop prerequisite chain demo out of 500 tools
-cargo run --release -- demo
+# Run offline SLM-4K multi-hop prerequisite chain demo out of 500 tools
+just demo
 
-# Run individual benchmark suites
-cargo run --release -- ablate 500
-cargo run --release -- scale
-cargo run --release -- security
+# REAL-WORLD TEST A: 5-regime live SLM/LLM benchmark via Ollama HTTP
+just eval-live
+
+# REAL-WORLD TEST B: Live SLM executing real OS fs/rustc tools + MCPTox & .env probes
+just eval-workspace
+
+# Run individual offline benchmark suites
+just ablate 500
+just scale
+just security
 ```
 
-**Sample output from `cargo run --release -- demo` (4K SLM out of 500 tools):**
+**Sample output from `just demo` (4K SLM out of 500 tools):**
 ```text
 Selected 4 tools (244 compact tokens vs 588 verbose JSON tokens; 2 tools blocked by logic)
 
@@ -298,7 +334,8 @@ This repository houses **both** the Rust implementation (`tool-lattice/`) and th
 
 | Path | Contents |
 | :--- | :--- |
-| [`CHANGELOG.md`](CHANGELOG.md) | Chronological release notes (`v0.0.1`) & Round 1 → 5 scientific findings |
+| [`CHANGELOG.md`](CHANGELOG.md) | Chronological release notes (`v0.0.1` → `v0.0.2`) & Round 1 → 7b scientific findings |
+| [`justfile`](justfile) | Forge + Just task runner for lint, fast tests, offline benchmarks, and live SLM/OS evals |
 | [`RESEARCH.md`](RESEARCH.md) | Master comparative synthesis across **10+ AI agents, 27+ OSS projects, 39 papers, and 25 engineering blogs** |
 | [`notes/01_frontier_harnesses.md`](notes/01_frontier_harnesses.md) | Deep dive: Claude Code, OpenAI Codex (`codex-rs`), DeepSeek Harness (`dsh`) + V3.2 |
 | [`notes/02_oss_coding_agents.md`](notes/02_oss_coding_agents.md) | Deep dive: OpenCode, Crush (`fantasy`), Pi, Oh My Pi (`hashline`, `WireTools`) |
@@ -323,8 +360,11 @@ This repository houses **both** the Rust implementation (`tool-lattice/`) and th
   - [x] Zero-dependency 6-layer Rust engine (`Registry`, `HybridIndex`, `LogicLattice`, `Goldilocks`, `Compiler`, `Wire`, `Security`, `Scheduler`, `Harness`)
   - [x] 5-round scientific ablation reaching **100% recall / 98.1% precision / 98.9% F1 / 0% trap leakage / 100% 4K–128K parity / 100% KV-cache hit rate / 10/10 attacks blocked**
   - [x] 28 unit + OOD/2,500-tool stress tests passing with zero Clippy warnings
-- [ ] **v0.0.2 — Live Model-in-the-Loop Evaluation (`eval-live`)**
-  - [ ] End-to-end empirical benchmark against real local SLMs (Ollama / vLLM / llama.cpp 3B–8B) and frontier LLMs (OpenAI / Anthropic / Gemini)
+- [x] **v0.0.2 — Live Model-in-the-Loop Evaluation, Ready-Frontier Gating & Forge/Just Workflow**
+  - [x] Zero-dependency HTTP/1.1 + RFC 8259/lenient JSON harness (`eval-live`, `eval-workspace`)
+  - [x] Dynamic Ready-Frontier Prerequisite Gating (`F*(S*, W)`), opaque locked-step banners, Universal Polyglot Call Parser, unambiguous bare-name resolution, and safety-stratified canonicalization
+  - [x] Live 1.2B SLM head-to-head reaching **100% Done / 100% Turn-1 / 373 avg tokens / 1.21s** (`ToolLattice-Native`) and **87.5% Done / 87.5% Turn-1** (`ToolLattice-TSCG`), plus real OS filesystem/`rustc`/`.env`/`MCPTox` verification
+  - [x] Migrated build & test toolchain to **`forge` + `justfile`** (35/35 tests passing, 0 warnings)
 - [ ] **v0.0.3 — Live MCP & UTCP Transport Adapters**
   - [ ] Native `stdio` + stateless Streamable HTTP MCP client feeding live servers directly through `MCP-Guard` + `ETDI` pinning + `Goldilocks`
   - [ ] Proxy-free UTCP direct-call manifest loader
@@ -346,7 +386,7 @@ Contributions, mathematical critiques, new real-world benchmark suites, and live
 1. Fork the Project
 2. Create your Feature Branch (`git checkout -b feature/AmazingImprovement`)
 3. Add unit/benchmark tests and log empirical before-vs-after numbers in `tool-lattice/docs/EXPERIMENT_LOG.md`
-4. Verify `cargo clippy --all-targets -- -D warnings` and `cargo test --release`
+4. Verify `just lint` and `just test` (0 Clippy warnings, all tests green)
 5. Commit your Changes (`git commit -m 'feat: add AmazingImprovement'`)
 6. Push to the Branch (`git push origin feature/AmazingImprovement`)
 7. Open a Pull Request
@@ -394,13 +434,14 @@ Project Link: [https://github.com/aswin402/tool-lattice](https://github.com/aswi
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 <!-- MARKDOWN LINKS & IMAGES -->
-[version-shield]: https://img.shields.io/badge/version-v0.0.1-blue.svg?style=for-the-badge
+[version-shield]: https://img.shields.io/badge/version-v0.0.2-blue.svg?style=for-the-badge
 [changelog-url]: https://github.com/aswin402/tool-lattice/blob/main/CHANGELOG.md
 [rust-shield]: https://img.shields.io/badge/Rust-2021-orange.svg?style=for-the-badge&logo=rust&logoColor=white
 [rust-url]: https://www.rust-lang.org/
 [zerodeps-shield]: https://img.shields.io/badge/Dependencies-0%20External%20Crates-brightgreen.svg?style=for-the-badge
 [cargo-url]: https://github.com/aswin402/tool-lattice/blob/main/tool-lattice/Cargo.toml
-[tests-shield]: https://img.shields.io/badge/Tests-28%2F28%20Passing-success.svg?style=for-the-badge
+[justfile-url]: https://github.com/aswin402/tool-lattice/blob/main/justfile
+[tests-shield]: https://img.shields.io/badge/Tests-35%2F35%20Passing-success.svg?style=for-the-badge
 [tests-url]: https://github.com/aswin402/tool-lattice/tree/main/tool-lattice/tests
 [contributors-shield]: https://img.shields.io/github/contributors/aswin402/tool-lattice.svg?style=for-the-badge
 [contributors-url]: https://github.com/aswin402/tool-lattice/graphs/contributors
@@ -413,7 +454,8 @@ Project Link: [https://github.com/aswin402/tool-lattice](https://github.com/aswi
 [license-shield]: https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge
 [license-url]: https://github.com/aswin402/tool-lattice/blob/main/LICENSE
 [Rust-badge]: https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white
-[Cargo-badge]: https://img.shields.io/badge/Cargo-F74C00?style=for-the-badge&logo=rust&logoColor=white
+[Forge-badge]: https://img.shields.io/badge/Forge-F74C00?style=for-the-badge&logo=rust&logoColor=white
+[Just-badge]: https://img.shields.io/badge/Just-Task_Runner-4A5568?style=for-the-badge
 [ZeroDeps-badge]: https://img.shields.io/badge/Zero_Dependencies-Pure_std-2EA043?style=for-the-badge
 [Mermaid-badge]: https://img.shields.io/badge/Mermaid-FF3670?style=for-the-badge&logo=mermaid&logoColor=white
 [mermaid-url]: https://mermaid.js.org/

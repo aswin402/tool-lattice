@@ -134,6 +134,23 @@ pub struct SelectionMetrics {
     pub stop_reason: StopReason,
 }
 
+/// Dynamic state-gated projection of a full Goldilocks working set `S*` onto
+/// the current `WorldState` execution frontier `F*(S*, W)`.
+///
+/// Structurally prevents any SLM or LLM from invoking a dependent tool out of
+/// order before its Horn-clause prerequisites complete, and prunes already-
+/// completed prerequisite tools once their required predicates hold in `W`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadyFrontier {
+    /// Tools whose preconditions hold right now and that still have work to do.
+    pub ready_tool_ids: Vec<String>,
+    /// Dependent tools in `S*` currently locked on unsatisfied preconditions
+    /// (they unlock automatically as `WorldState` advances).
+    pub locked_goal_ids: Vec<String>,
+    /// Prerequisite tools in `S*` whose enabling effects are already satisfied in `W`.
+    pub completed_prereq_ids: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct WorkingSetPlan {
     pub selected: Vec<SelectedTool>,
@@ -145,6 +162,53 @@ pub struct WorkingSetPlan {
 impl WorkingSetPlan {
     pub fn tool_ids(&self) -> Vec<&str> {
         self.selected.iter().map(|s| s.tool_id.as_str()).collect()
+    }
+
+    /// Computes the executable Ready Frontier `F*(S*, W)` for the current `WorldState`.
+    pub fn ready_frontier(
+        &self,
+        descriptors: &BTreeMap<&str, &ToolDescriptor>,
+        world: &WorldState,
+    ) -> ReadyFrontier {
+        let mut ready_tool_ids = Vec::new();
+        let mut locked_goal_ids = Vec::new();
+        let mut completed_prereq_ids = Vec::new();
+        let mut fallback_ready = Vec::new();
+
+        for sel in &self.selected {
+            let Some(&desc) = descriptors.get(sel.tool_id.as_str()) else {
+                ready_tool_ids.push(sel.tool_id.clone());
+                continue;
+            };
+
+            let is_ready = desc.preconditions.iter().all(|p| world.has(p));
+            if !is_ready {
+                locked_goal_ids.push(sel.tool_id.clone());
+                continue;
+            }
+
+            fallback_ready.push(sel.tool_id.clone());
+            let is_satisfied_prereq = sel.role == ToolRole::Prerequisite
+                && !desc.add_effects.is_empty()
+                && desc.add_effects.iter().all(|e| world.has(e));
+
+            if is_satisfied_prereq {
+                completed_prereq_ids.push(sel.tool_id.clone());
+            } else {
+                ready_tool_ids.push(sel.tool_id.clone());
+            }
+        }
+
+        if ready_tool_ids.is_empty() && !fallback_ready.is_empty() {
+            ready_tool_ids = fallback_ready;
+            completed_prereq_ids.clear();
+        }
+
+        ReadyFrontier {
+            ready_tool_ids,
+            locked_goal_ids,
+            completed_prereq_ids,
+        }
     }
 }
 
@@ -838,5 +902,64 @@ mod tests {
             complex.selected.len(),
             complex.tool_ids()
         );
+    }
+
+    #[test]
+    fn ready_frontier_gates_dependent_goal_until_prerequisites_complete() {
+        let t_ci = mk("ci", "verify_pipeline", "Verify CI workflow green")
+            .with_preconditions(&["env:network"])
+            .with_effects(&["ci:green_build"], &[]);
+        let t_vault = mk("vault", "unlock_signing_key", "Unlock HSM hardware signing key")
+            .with_preconditions(&["env:network"])
+            .with_effects(&["sec:signing_key_unlocked"], &[]);
+        let t_pub = mk(
+            "docs",
+            "publish_release_notes",
+            "Publish signed release notes to customer portal",
+        )
+        .with_preconditions(&["ci:green_build", "sec:signing_key_unlocked"]);
+
+        let tools = vec![&t_ci, &t_vault, &t_pub];
+        let by_id: BTreeMap<&str, &ToolDescriptor> =
+            tools.iter().map(|t| (t.id.as_str(), *t)).collect();
+        let embedder = SubwordHashEmbedder;
+        let idx = HybridToolIndex::build(&tools, &embedder, FieldWeights::default());
+        let graph = ToolTransitionGraph::new();
+        let opt = GoldilocksOptimizer::default();
+        let mut world = WorldState::new().with_predicates(&["env:network"]);
+
+        let plan = opt.select(
+            "publish signed release notes to customer portal",
+            &tools,
+            &idx,
+            &embedder,
+            &graph,
+            &world,
+            ContextBudget::slm_8k(),
+            None,
+            &BTreeSet::new(),
+            |_| 35,
+        );
+
+        // Turn 1: Only the two prerequisites are ready; dependent goal is locked.
+        let f1 = plan.ready_frontier(&by_id, &world);
+        assert_eq!(f1.locked_goal_ids, vec!["docs.publish_release_notes"]);
+        assert!(f1.ready_tool_ids.contains(&"ci.verify_pipeline".to_string()));
+        assert!(f1.ready_tool_ids.contains(&"vault.unlock_signing_key".to_string()));
+        assert!(!f1.ready_tool_ids.contains(&"docs.publish_release_notes".to_string()));
+
+        // Turn 2: After ci.verify_pipeline succeeds, it is pruned and only vault remains ready.
+        world.apply_effects(&t_ci.add_effects, &t_ci.del_effects);
+        let f2 = plan.ready_frontier(&by_id, &world);
+        assert_eq!(f2.ready_tool_ids, vec!["vault.unlock_signing_key"]);
+        assert_eq!(f2.completed_prereq_ids, vec!["ci.verify_pipeline"]);
+        assert_eq!(f2.locked_goal_ids, vec!["docs.publish_release_notes"]);
+
+        // Turn 3: After vault succeeds, both prereqs are pruned and docs.publish_release_notes unlocks!
+        world.apply_effects(&t_vault.add_effects, &t_vault.del_effects);
+        let f3 = plan.ready_frontier(&by_id, &world);
+        assert_eq!(f3.ready_tool_ids, vec!["docs.publish_release_notes"]);
+        assert!(f3.locked_goal_ids.is_empty());
+        assert_eq!(f3.completed_prereq_ids.len(), 2);
     }
 }

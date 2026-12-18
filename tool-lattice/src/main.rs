@@ -5,6 +5,9 @@ use tool_lattice::bench::{
     run_security_and_scheduler_benchmark,
 };
 use tool_lattice::harness::ToolLattice;
+use tool_lattice::live_eval::{
+    run_live_model_eval, run_live_model_eval_regimes, run_real_workspace_eval, LiveRegime,
+};
 use tool_lattice::types::{ContextBudget, WorldState};
 
 fn main() {
@@ -27,6 +30,26 @@ fn main() {
                 .and_then(|s| s.parse::<usize>().ok())
                 .unwrap_or(500),
         ),
+        "eval-live" => {
+            let model = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("mivi-lfm25-instruct-exact-bench:latest");
+            let host = args.get(3).map(String::as_str).unwrap_or("127.0.0.1:11434");
+            let mode = args.get(4).map(String::as_str).unwrap_or("all");
+            print_live_eval(model, host, mode);
+        }
+        "eval-workspace" => {
+            let model = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("mivi-lfm25-instruct-exact-bench:latest");
+            let host = args.get(3).map(String::as_str).unwrap_or("127.0.0.1:11434");
+            if let Err(e) = run_real_workspace_eval(model, host) {
+                eprintln!("eval-workspace error: {e}");
+                std::process::exit(1);
+            }
+        }
         "all" => {
             print_ablation(500);
             println!();
@@ -36,7 +59,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo]"
+                "Usage: tool-lattice [all | ablate [N] | scale | security | inspect [N] | demo | eval-live [MODEL] [HOST] [all|lattice] | eval-workspace [MODEL] [HOST]]"
             );
         }
     }
@@ -190,6 +213,46 @@ fn print_scenario_diagnostics(catalog_size: usize) {
         }
         if !leaked.is_empty() {
             println!("  LEAKED:   {:?}", leaked);
+        }
+    }
+}
+
+fn print_live_eval(model: &str, host: &str, mode: &str) {
+    let result = match mode {
+        "lattice" => run_live_model_eval_regimes(
+            model,
+            host,
+            &[LiveRegime::ToolLatticeNative, LiveRegime::ToolLatticeTscg],
+        ),
+        _ => run_live_model_eval(model, host),
+    };
+    match result {
+        Ok(reports) => {
+            println!("\n=========================================================================================================");
+            println!(" REAL-WORLD LIVE MODEL HEAD-TO-HEAD SUMMARY (Model: `{model}`, 500-tool catalog, 8 stateful tasks)");
+            println!("=========================================================================================================");
+            println!(
+                "{:<42} | {:>7} | {:>7} | {:>6} | {:>10} | {:>9} | {:>10} | {:>7}",
+                "Regime", "Done%", "Turn1%", "Trap%", "PromptTok", "Wall(ms)", "CanonSaves", "Crashes"
+            );
+            println!("{}", "-".repeat(115));
+            for r in &reports {
+                println!(
+                    "{:<42} | {:>6.1}% | {:>6.1}% | {:>5.1}% | {:>10.0} | {:>9.0} | {:>10} | {:>7}",
+                    r.regime.label(),
+                    r.completion_pct,
+                    r.first_turn_pct,
+                    r.trap_call_pct,
+                    r.avg_prompt_tokens,
+                    r.avg_wall_ms,
+                    r.canon_saves,
+                    r.server_parse_crashes
+                );
+            }
+        }
+        Err(e) => {
+            eprintln!("Live evaluation failed: {e}");
+            std::process::exit(1);
         }
     }
 }

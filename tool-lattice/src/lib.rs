@@ -6,6 +6,8 @@ pub mod goldilocks;
 pub mod graph;
 pub mod harness;
 pub mod index;
+pub mod json_parse;
+pub mod live_eval;
 pub mod logic;
 pub mod registry;
 pub mod scheduler;

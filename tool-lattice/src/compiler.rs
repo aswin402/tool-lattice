@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::{LatticeError, Result};
+use crate::json_parse::{extract_first_json_object, parse_json_prefix_lenient};
 use crate::types::{estimate_tokens, JsonValue, ParamSpec, ParamType, ToolDescriptor};
 
 #[derive(Debug, Clone, Copy)]
@@ -123,6 +124,340 @@ pub fn render_working_set_block(
     (lines.join("\n"), compact_tok, verbose_tok)
 }
 
+/// Compiles ONLY the executable Ready Frontier `F*(S*, W)` in compact TSCG wire
+/// format, paired with an opaque progress cue when downstream goals remain locked.
+///
+/// Crucially, locked tool identifiers are NEVER echoed into the prompt ("Pink Elephant"
+/// prevention): naming a locked tool causes small models' attention to copy the locked
+/// identifier into premature calls instead of invoking the ready prerequisite.
+pub fn render_frontier_block(
+    ready_tools: &[&ToolDescriptor],
+    locked_goal_ids: &[String],
+    completed_prereq_ids: &[String],
+    opts: CompileOptions,
+) -> (String, usize, usize) {
+    let mut lines = Vec::with_capacity(ready_tools.len() + 4);
+    let mut compact_tok = 0usize;
+    let mut verbose_tok = 0usize;
+
+    lines.push("READY TOOLS (you have live access to these; call exact id now):".to_string());
+    for tool in ready_tools {
+        let compiled = compile_tool(tool, opts);
+        compact_tok += compiled.compact_tokens;
+        verbose_tok += compiled.verbose_json_tokens;
+        lines.push(compiled.compact_wire);
+    }
+
+    if !completed_prereq_ids.is_empty() {
+        let done_line = format!("COMPLETED STEPS: {}", completed_prereq_ids.join(", "));
+        compact_tok += estimate_tokens(&done_line);
+        lines.push(done_line);
+    }
+
+    if !locked_goal_ids.is_empty() {
+        let locked_line = format!(
+            "WORKFLOW PROGRESS: {} downstream step(s) will unlock automatically after you invoke a READY TOOL above now.",
+            locked_goal_ids.len()
+        );
+        compact_tok += estimate_tokens(&locked_line);
+        lines.push(locked_line);
+    }
+
+    (lines.join("\n"), compact_tok, verbose_tok)
+}
+
+/// Tool call parsed from raw SLM/LLM text output across JSON, Pythonic, or hybrid
+/// function-call syntaxes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedToolCall {
+    pub tool_id: String,
+    pub args: BTreeMap<String, JsonValue>,
+}
+
+/// Universal Polyglot Tool-Call Parser.
+///
+/// Deterministically extracts tool calls from model text output across:
+/// 1. Standard JSON envelopes (`{"tool":"...","args":{...}}`, `{"name":"...","arguments":{...}}`,
+///    `{"calls":[...]}`) including flat-arg JSON and lenient regex escapes (`\s`, `\.`).
+/// 2. Pythonic call syntax (`<|tool_call_start|>[tool.id(k="v", n=120)]<|tool_call_end|>`
+///    or bare `tool.id(k="v")`) used natively by LFM2.5, Gorilla/BFCL, and code-tuned SLMs.
+/// 3. Hybrid function-JSON calls (`tool.id({"k":"v"})`).
+pub fn parse_model_tool_calls(content: &str) -> Vec<ParsedToolCall> {
+    let mut calls = Vec::new();
+
+    // 1. Try JSON envelope first (supports strict + lenient regex escapes + markdown fences).
+    if let Some(JsonValue::Object(obj)) = extract_first_json_object(content) {
+        if let Some(JsonValue::Array(arr)) = obj.get("calls") {
+            for item in arr {
+                if let Some(m) = item.as_object() {
+                    if let Some(tc) = parse_json_call_object(m) {
+                        calls.push(tc);
+                    }
+                }
+            }
+        } else if let Some(tc) = parse_json_call_object(&obj) {
+            calls.push(tc);
+        }
+    }
+    if !calls.is_empty() {
+        return calls;
+    }
+
+    // 2. Fallback: cursor-based Pythonic & hybrid `tool.id(k=v)` / `tool.id({...})` scanner.
+    parse_function_style_calls(content)
+}
+
+fn parse_json_call_object(obj: &BTreeMap<String, JsonValue>) -> Option<ParsedToolCall> {
+    let name_key = if obj.contains_key("tool") {
+        "tool"
+    } else if obj.contains_key("name") {
+        "name"
+    } else if obj.contains_key("tool_id") {
+        "tool_id"
+    } else {
+        return None;
+    };
+    let name = obj.get(name_key).and_then(JsonValue::as_str)?.trim();
+    if name.is_empty() {
+        return None;
+    }
+
+    let args = if let Some(m) = obj
+        .get("args")
+        .or_else(|| obj.get("arguments"))
+        .and_then(JsonValue::as_object)
+    {
+        m.clone()
+    } else if let Some(JsonValue::Str(s)) = obj.get("args").or_else(|| obj.get("arguments")) {
+        extract_first_json_object(s)
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default()
+    } else {
+        // Flat-argument SLM fallback: `{"tool":"weather.get_forecast","city":"Tokyo"}`
+        let mut flat = BTreeMap::new();
+        for (k, v) in obj {
+            if k != name_key && k != "args" && k != "arguments" {
+                flat.insert(k.clone(), v.clone());
+            }
+        }
+        flat
+    };
+
+    Some(ParsedToolCall {
+        tool_id: name.to_string(),
+        args,
+    })
+}
+
+fn is_ident_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+
+fn is_tool_ident_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')
+}
+
+fn is_param_ident_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')
+}
+
+fn skip_ascii_ws(bytes: &[u8], pos: &mut usize) {
+    while *pos < bytes.len() && bytes[*pos].is_ascii_whitespace() {
+        *pos += 1;
+    }
+}
+
+fn parse_function_style_calls(text: &str) -> Vec<ParsedToolCall> {
+    let bytes = text.as_bytes();
+    let mut calls = Vec::new();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        // Skip string literals outside tool calls so prose quotes don't mislead us.
+        if bytes[i] == b'"' {
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i = (i + 2).min(bytes.len());
+                } else if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+
+        if is_ident_start(bytes[i]) {
+            let start = i;
+            // Ensure we are at an identifier boundary (not middle of a word).
+            let prev_is_ident = start > 0 && is_tool_ident_char(bytes[start - 1]);
+            if !prev_is_ident {
+                let mut end = start + 1;
+                while end < bytes.len() && is_tool_ident_char(bytes[end]) {
+                    end += 1;
+                }
+                let ident = &text[start..end];
+                let mut cur = end;
+                skip_ascii_ws(bytes, &mut cur);
+
+                if cur < bytes.len() && bytes[cur] == b'(' {
+                    cur += 1; // consume '('
+                    if let Some((args, next_pos)) = parse_call_arg_list(text, cur) {
+                        // Guard against stray English prose like `note()` while allowing
+                        // namespaced calls (`ci.verify_pipeline()`) or calls with kwargs.
+                        let looks_like_tool =
+                            ident.contains('.') || ident.contains('_') || !args.is_empty();
+                        if looks_like_tool {
+                            calls.push(ParsedToolCall {
+                                tool_id: ident.to_string(),
+                                args,
+                            });
+                            i = next_pos;
+                            continue;
+                        }
+                    }
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    calls
+}
+
+fn parse_call_arg_list(
+    text: &str,
+    mut pos: usize,
+) -> Option<(BTreeMap<String, JsonValue>, usize)> {
+    let bytes = text.as_bytes();
+    skip_ascii_ws(bytes, &mut pos);
+    if pos >= bytes.len() {
+        return None;
+    }
+
+    // Case A: empty argument list `tool()`
+    if bytes[pos] == b')' {
+        return Some((BTreeMap::new(), pos + 1));
+    }
+
+    // Case B: hybrid JSON object argument `tool({"k":"v"})`
+    if bytes[pos] == b'{' {
+        let (val, consumed) = parse_json_prefix_lenient(&text[pos..]).ok()?;
+        let map = val.as_object()?.clone();
+        pos += consumed;
+        skip_ascii_ws(bytes, &mut pos);
+        if pos < bytes.len() && bytes[pos] == b')' {
+            return Some((map, pos + 1));
+        }
+        return None;
+    }
+
+    // Case C: Pythonic keyword arguments `tool(k1="v1", k2=120, k3=True)`
+    let mut args = BTreeMap::new();
+    loop {
+        skip_ascii_ws(bytes, &mut pos);
+        if pos >= bytes.len() {
+            return None;
+        }
+        if bytes[pos] == b')' {
+            return Some((args, pos + 1));
+        }
+
+        // Parse key identifier (or quoted key).
+        let key = if bytes[pos] == b'"' || bytes[pos] == b'\'' {
+            let (kv, consumed) = parse_json_prefix_lenient(&text[pos..]).ok()?;
+            pos += consumed;
+            kv.as_str()?.to_string()
+        } else if is_ident_start(bytes[pos]) {
+            let k_start = pos;
+            pos += 1;
+            while pos < bytes.len() && is_param_ident_char(bytes[pos]) {
+                pos += 1;
+            }
+            text[k_start..pos].to_string()
+        } else {
+            return None;
+        };
+
+        skip_ascii_ws(bytes, &mut pos);
+        if pos >= bytes.len() || (bytes[pos] != b'=' && bytes[pos] != b':') {
+            return None;
+        }
+        pos += 1; // consume '=' or ':'
+        skip_ascii_ws(bytes, &mut pos);
+        if pos >= bytes.len() {
+            return None;
+        }
+
+        let (val, consumed) = parse_json_prefix_lenient(&text[pos..]).ok()?;
+        pos += consumed;
+        args.insert(key, val);
+
+        skip_ascii_ws(bytes, &mut pos);
+        if pos >= bytes.len() {
+            return None;
+        }
+        match bytes[pos] {
+            b',' => {
+                pos += 1;
+            }
+            b')' => {
+                return Some((args, pos + 1));
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// Resolves an SLM/LLM-emitted tool name against the active working set without
+/// ever guessing when ambiguous.
+///
+/// 1. Exact match (`orders.refund_order`).
+/// 2. Case-insensitive exact match (`Orders.Refund_Order`).
+/// 3. Unambiguous bare-name suffix match (`refund_order` -> `orders.refund_order`
+///    ONLY when exactly one active tool ends with `.refund_order`).
+pub fn resolve_tool_id<'a>(emitted: &str, active_tool_ids: &[&'a str]) -> Option<&'a str> {
+    let clean = emitted.trim().trim_matches('"').trim_matches('\'');
+    if clean.is_empty() {
+        return None;
+    }
+    if let Some(&exact) = active_tool_ids.iter().find(|&&id| id == clean) {
+        return Some(exact);
+    }
+    if let Some(&ci) = active_tool_ids
+        .iter()
+        .find(|&&id| id.eq_ignore_ascii_case(clean))
+    {
+        return Some(ci);
+    }
+    // Unambiguous separator normalization (`postgres_connect` -> `postgres.connect`).
+    let normalized_matches: Vec<&'a str> = active_tool_ids
+        .iter()
+        .copied()
+        .filter(|id| id.replace('.', "_").eq_ignore_ascii_case(clean))
+        .collect();
+    if normalized_matches.len() == 1 {
+        return Some(normalized_matches[0]);
+    }
+    let suffix = format!(".{clean}");
+    let suffix_matches: Vec<&'a str> = active_tool_ids
+        .iter()
+        .copied()
+        .filter(|id| {
+            id.len() > suffix.len()
+                && id[id.len() - suffix.len()..].eq_ignore_ascii_case(&suffix)
+        })
+        .collect();
+    if suffix_matches.len() == 1 {
+        return Some(suffix_matches[0]);
+    }
+    None
+}
+
 /// Result of canonicalizing & validating raw LLM/SLM-emitted tool arguments.
 #[derive(Debug, Clone)]
 pub struct CanonicalizedArgs {
@@ -167,12 +502,17 @@ pub fn canonicalize_and_validate(
                 }
             }
             Some(val) => {
+                // Safe clamping is permitted ONLY for optional parameters on read-only tools
+                // (e.g., `limit`, `ttl_sec`). Required params or mutating/financial tools
+                // ALWAYS strictly reject out-of-range values.
+                let allow_soft_clamp = !spec.required && tool.annotations.read_only;
                 let canon = canonicalize_value(
                     &tool.id,
                     &spec.name,
                     val,
                     &spec.param_type,
                     workspace_root,
+                    allow_soft_clamp,
                     &mut coercions,
                 )?;
                 out.insert(spec.name.clone(), canon);
@@ -192,8 +532,27 @@ fn canonicalize_value(
     val: &JsonValue,
     expected: &ParamType,
     workspace_root: &str,
+    allow_soft_clamp: bool,
     coercions: &mut Vec<String>,
 ) -> Result<JsonValue> {
+    // Recover singleton-array wrapping glitch observed on SLMs (e.g., `[2500]` for scalar `int`).
+    if !matches!(expected, ParamType::Array(_) | ParamType::Object(_)) {
+        if let JsonValue::Array(items) = val {
+            if items.len() == 1 {
+                coercions.push(format!("{param_name}:array[1]->scalar"));
+                return canonicalize_value(
+                    tool_id,
+                    param_name,
+                    &items[0],
+                    expected,
+                    workspace_root,
+                    allow_soft_clamp,
+                    coercions,
+                );
+            }
+        }
+    }
+
     match expected {
         ParamType::Str => match val {
             JsonValue::Str(s) => {
@@ -276,27 +635,38 @@ fn canonicalize_value(
                     })
                 }
             };
+            let mut final_val = parsed;
             if let Some(lo) = min {
-                if parsed < *lo {
-                    return Err(LatticeError::ValidationFailed {
-                        tool_id: tool_id.to_string(),
-                        parameter: param_name.to_string(),
-                        message: format!("value {parsed} below minimum {lo}"),
-                        hint: format!("provide integer >= {lo}"),
-                    });
+                if final_val < *lo {
+                    if allow_soft_clamp {
+                        coercions.push(format!("{param_name}:clamped({final_val}->{lo})"));
+                        final_val = *lo;
+                    } else {
+                        return Err(LatticeError::ValidationFailed {
+                            tool_id: tool_id.to_string(),
+                            parameter: param_name.to_string(),
+                            message: format!("value {final_val} below minimum {lo}"),
+                            hint: format!("provide integer >= {lo}"),
+                        });
+                    }
                 }
             }
             if let Some(hi) = max {
-                if parsed > *hi {
-                    return Err(LatticeError::ValidationFailed {
-                        tool_id: tool_id.to_string(),
-                        parameter: param_name.to_string(),
-                        message: format!("value {parsed} above maximum {hi}"),
-                        hint: format!("provide integer <= {hi}"),
-                    });
+                if final_val > *hi {
+                    if allow_soft_clamp {
+                        coercions.push(format!("{param_name}:clamped({final_val}->{hi})"));
+                        final_val = *hi;
+                    } else {
+                        return Err(LatticeError::ValidationFailed {
+                            tool_id: tool_id.to_string(),
+                            parameter: param_name.to_string(),
+                            message: format!("value {final_val} above maximum {hi}"),
+                            hint: format!("provide integer <= {hi}"),
+                        });
+                    }
                 }
             }
-            Ok(JsonValue::Int(parsed))
+            Ok(JsonValue::Int(final_val))
         }
         ParamType::Float => match val {
             JsonValue::Float(x) if x.is_finite() => Ok(JsonValue::Float(*x)),
@@ -387,6 +757,7 @@ fn canonicalize_value(
                         item,
                         inner,
                         workspace_root,
+                        false,
                         coercions,
                     )?);
                 }
@@ -537,6 +908,136 @@ mod tests {
         evil.insert("path".to_string(), JsonValue::Str("../../etc/passwd".to_string()));
         assert!(matches!(
             canonicalize_and_validate(&tool, &evil, "/workspace/app"),
+            Err(LatticeError::ValidationFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn polyglot_parser_handles_pythonic_hybrid_and_json_slm_outputs() {
+        // 1. Liquid LFM2.5 Pythonic syntax with nested SQL parens inside string literal
+        let py = r#"<|tool_call_start|>[postgres.query_sql(sql="SELECT count(*) FROM orders")]<|tool_call_end|>"#;
+        let parsed = parse_model_tool_calls(py);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].tool_id, "postgres.query_sql");
+        assert_eq!(
+            parsed[0].args.get("sql").and_then(JsonValue::as_str),
+            Some("SELECT count(*) FROM orders")
+        );
+
+        // 2. Multi-call Pythonic batch including 0-arg call
+        let batch = r#"<|tool_call_start|>[ci.verify_pipeline(), vault.unlock_signing_key(ttl_sec=120)]<|tool_call_end|>"#;
+        let parsed_batch = parse_model_tool_calls(batch);
+        assert_eq!(parsed_batch.len(), 2);
+        assert_eq!(parsed_batch[0].tool_id, "ci.verify_pipeline");
+        assert_eq!(parsed_batch[1].tool_id, "vault.unlock_signing_key");
+        assert_eq!(
+            parsed_batch[1].args.get("ttl_sec").and_then(JsonValue::as_i64),
+            Some(120)
+        );
+
+        // 3. Hybrid function-JSON syntax
+        let hybrid = r#"T3: orders.refund_order({"order_id":"ORD-4821","amount_cents":2500})"#;
+        let parsed_hybrid = parse_model_tool_calls(hybrid);
+        assert_eq!(parsed_hybrid.len(), 1);
+        assert_eq!(parsed_hybrid[0].tool_id, "orders.refund_order");
+        assert_eq!(
+            parsed_hybrid[0]
+                .args
+                .get("amount_cents")
+                .and_then(JsonValue::as_i64),
+            Some(2500)
+        );
+
+        // 4. Plain prose apology must NOT trigger a false call
+        let prose = "The provided TTL value (3600) exceeds the allowed maximum of 600.";
+        assert!(parse_model_tool_calls(prose).is_empty());
+    }
+
+    #[test]
+    fn bare_name_resolver_resolves_unique_and_rejects_ambiguous() {
+        let active = ["orders.get_order", "orders.refund_order"];
+        assert_eq!(
+            resolve_tool_id("refund_order", &active),
+            Some("orders.refund_order")
+        );
+        assert_eq!(
+            resolve_tool_id("orders_get_order", &active),
+            Some("orders.get_order")
+        );
+
+        let ambiguous = ["github.search_issues", "jira.search_issues"];
+        assert_eq!(resolve_tool_id("search_issues", &ambiguous), None);
+        assert_eq!(
+            resolve_tool_id("github.search_issues", &ambiguous),
+            Some("github.search_issues")
+        );
+    }
+
+    #[test]
+    fn canonicalizer_unwraps_singleton_array_and_clamps_only_optional_readonly_bounds() {
+        let ro_tool = ToolDescriptor::new(
+            "vault",
+            "unlock_signing_key",
+            "1.0.0",
+            "Unlock HSM signing key",
+            vec![ParamSpec::optional(
+                "ttl_sec",
+                ParamType::Int {
+                    min: Some(30),
+                    max: Some(600),
+                },
+                Some("120"),
+                "TTL",
+            )],
+            "Receipt",
+            ToolAnnotations::external_read(),
+            ToolSource::Native,
+        );
+
+        let mut ro_args = BTreeMap::new();
+        ro_args.insert("ttl_sec".into(), JsonValue::Int(3600));
+        let ok = canonicalize_and_validate(&ro_tool, &ro_args, "/workspace");
+        assert!(ok.is_ok());
+        if let Ok(c) = ok {
+            assert_eq!(c.args["ttl_sec"], JsonValue::Int(600));
+            assert!(c.coercions_applied.iter().any(|s| s.contains("clamped")));
+        }
+
+        let write_tool = ToolDescriptor::new(
+            "orders",
+            "refund_order",
+            "1.0.0",
+            "Issue monetary refund",
+            vec![ParamSpec::required(
+                "amount_cents",
+                ParamType::Int {
+                    min: Some(1),
+                    max: Some(500_000),
+                },
+                "Refund amount",
+            )],
+            "Receipt",
+            ToolAnnotations::external_write(),
+            ToolSource::Native,
+        );
+
+        // Singleton-array `[2500]` recovers cleanly when inside bounds
+        let mut arr_args = BTreeMap::new();
+        arr_args.insert(
+            "amount_cents".into(),
+            JsonValue::Array(vec![JsonValue::Int(2500)]),
+        );
+        let unwrapped = canonicalize_and_validate(&write_tool, &arr_args, "/workspace");
+        assert!(unwrapped.is_ok());
+        if let Ok(c) = unwrapped {
+            assert_eq!(c.args["amount_cents"], JsonValue::Int(2500));
+        }
+
+        // Out-of-bounds monetary refund MUST still be strictly rejected!
+        let mut excess_refund = BTreeMap::new();
+        excess_refund.insert("amount_cents".into(), JsonValue::Int(999_999));
+        assert!(matches!(
+            canonicalize_and_validate(&write_tool, &excess_refund, "/workspace"),
             Err(LatticeError::ValidationFailed { .. })
         ));
     }

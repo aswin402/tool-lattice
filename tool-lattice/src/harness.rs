@@ -12,10 +12,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::compiler::{
-    canonicalize_and_validate, compile_tool, render_working_set_block, CompileOptions,
+    canonicalize_and_validate, compile_tool, render_frontier_block, render_working_set_block,
+    CompileOptions,
 };
 use crate::error::{LatticeError, Result};
-use crate::goldilocks::{GoldilocksConfig, GoldilocksOptimizer, WorkingSetPlan};
+use crate::goldilocks::{GoldilocksConfig, GoldilocksOptimizer, ReadyFrontier, WorkingSetPlan};
 use crate::graph::ToolTransitionGraph;
 use crate::index::{FieldWeights, HybridToolIndex, SemanticEmbedder, SubwordHashEmbedder};
 use crate::logic::LogicEngine;
@@ -34,7 +35,9 @@ use crate::wire::{
 pub struct TurnPlan {
     pub turn_id: u64,
     pub working_set: WorkingSetPlan,
+    pub ready_frontier: ReadyFrontier,
     pub rendered_tools_compact: String,
+    pub rendered_frontier_compact: String,
     pub projected_prompt: ProjectedPrompt,
 }
 
@@ -176,8 +179,24 @@ impl ToolLattice {
             .iter()
             .filter_map(|s| self.registry.get(&s.tool_id))
             .collect();
+        let selected_map: BTreeMap<&str, &ToolDescriptor> = selected_descs
+            .iter()
+            .map(|t| (t.id.as_str(), *t))
+            .collect();
+        let ready_frontier = working_set.ready_frontier(&selected_map, world);
+        let ready_descs: Vec<&ToolDescriptor> = ready_frontier
+            .ready_tool_ids
+            .iter()
+            .filter_map(|id| self.registry.get(id))
+            .collect();
         let (rendered_tools_compact, _, _) =
             render_working_set_block(&selected_descs, &working_set.execution_chains, opts);
+        let (rendered_frontier_compact, _, _) = render_frontier_block(
+            &ready_descs,
+            &ready_frontier.locked_goal_ids,
+            &ready_frontier.completed_prereq_ids,
+            opts,
+        );
 
         self.turn_counter += 1;
         let turn_id = self.turn_counter;
@@ -201,14 +220,16 @@ impl ToolLattice {
         });
         session.append(EventPayload::WorkingSetDelta {
             turn_id,
-            rendered_tools: rendered_tools_compact.clone(),
+            rendered_tools: rendered_frontier_compact.clone(),
         });
         let projected_prompt = session.project_surface(turn_id);
 
         Ok(TurnPlan {
             turn_id,
             working_set,
+            ready_frontier,
             rendered_tools_compact,
+            rendered_frontier_compact,
             projected_prompt,
         })
     }
